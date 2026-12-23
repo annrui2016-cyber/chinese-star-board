@@ -1,4 +1,6 @@
-# 课堂星星榜 Classroom Star Board
+# 星课堂 · 课堂奖励与成绩一体化工具
+
+（原名：课堂星星榜 Classroom Star Board）
 
 阿联酋中文课堂的点名、奖励和成绩册，一个网页全部完成。
 

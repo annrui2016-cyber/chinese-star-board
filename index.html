@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>课堂星星榜</title>
+<title>星课堂 · 课堂奖励与成绩一体化工具</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 :root{--bg:#f4f4f2;--card:#fff;--line:#d8d8d4;--soft:#ececea;--ink:#1c1c1a;--dim:#74746e;--star:#1f8a4c;--star-bg:#e6f5ec;--warn:#c0392b;--warn-bg:#fbeae8;--late:#9a6b12;--late-bg:#fdf7e8}
@@ -152,10 +152,24 @@ th.lh{cursor:pointer}th.lh:hover{background:var(--soft)}
 .seg button{border:0;border-radius:0;padding:6px 10px;font-size:13px;color:var(--dim)}
 .seg button+button{border-left:1px solid var(--line)}
 .seg button.on{color:#fff;background:#6b6b66;font-weight:700}.seg button.on.x10{background:var(--star)}.seg button.on.x3{background:var(--warn)}
-.plist{max-height:max(130px,calc(100vh - 470px));overflow:auto;padding-right:4px}
+.plist{overflow:auto;padding-right:4px}
 .box summary{cursor:pointer;font-size:14px}
 .steps{list-style:none;margin:10px 0 16px}.steps li{padding:9px 0;border-bottom:1px solid var(--soft);font-size:14.5px;line-height:1.65}.steps li:last-child{border:0}
 .steps span{color:var(--dim);font-size:13px}
+/* 名单长时只滚名单，按钮始终看得见 */
+.panel:has(>.box>.plist),.panel:has(>.elist){display:flex;flex-direction:column;padding:18px 26px 14px}
+.panel:has(>.box>.plist)>*,.panel:has(>.elist)>*{flex:0 0 auto}
+.panel>.box:has(>.plist){flex:0 1 auto;min-height:104px;display:flex;flex-direction:column}.box>.plist{flex:0 1 auto;min-height:0}
+.panel:has(>.elist)>.elist{flex:0 1 auto;min-height:90px;max-height:none}.panel:has(>.elist) textarea{height:58px!important}
+.panel:has(>.box>.plist) .box{margin-top:8px;padding:9px 14px}.panel:has(>.box>.plist) .wide{padding:10px;margin-top:8px!important}.panel:has(>.box>.plist) .row{margin-top:8px}
+.brand{font-size:19px;font-weight:800;white-space:nowrap;margin-right:4px}
+@media (min-width:1331px) and (max-width:1479px){.brand{display:none}}
+.panel .subt{font-size:15px;font-weight:600;color:var(--star);margin-bottom:6px}
+.hello{background:linear-gradient(120deg,#1a7a43,#2f9b5e);color:#fff;border-radius:10px;padding:12px 18px}.hello h1{font-size:22px;margin:0 0 2px}.hello p{font-size:14px;line-height:1.55}
+.gh{font-size:15px;margin:10px 0 0}
+.guide{max-width:900px;padding:14px 20px}.guide .steps{display:grid;grid-template-columns:1fr 1fr;column-gap:28px;margin:4px 0 10px}
+.guide .steps li,.guide .steps li:last-child{padding:7px 0;font-size:14px;line-height:1.5;border-bottom:1px solid var(--soft)}.guide .steps span{font-size:12.5px;color:#55554f}.guide .wide{padding:10px}
+@media (max-width:700px){.guide .steps{grid-template-columns:1fr}.guide .wide{position:sticky;bottom:0}}
 .why{position:fixed;z-index:20;width:min(390px,calc(100vw - 10px));max-height:calc(100vh - 10px);overflow:auto;background:#fff;border:2px solid var(--star);border-radius:12px;box-shadow:0 10px 34px rgba(0,0,0,.28);padding:8px}
 .why.w{border-color:var(--warn)}.wt{display:flex;align-items:center;gap:8px;padding:2px 4px 7px;font-size:14px}.wt b{font-size:16px;flex:1}
 .wt button{padding:4px 10px}.wt button.on{background:var(--ink);color:#fff}
@@ -480,9 +494,9 @@ function renderRoll(){
 /* ---- 悬浮窗：浏览器自带的「文档画中画」，会一直压在 PPT 放映上面 ---- */
 async function toggleFloat(){
   if(pip){pip.close();return;}
-  if(!('documentPictureInPicture' in window)) return ask('这个浏览器不支持悬浮窗。\n请在电脑上用新版 Chrome 或 Edge 打开星星榜。\n\n不悬浮也能用：放映时按 Alt+Tab 切过来，点完再按一次切回去。',()=>{},'知道了');
+  if(!('documentPictureInPicture' in window)) return ask('这个浏览器不支持悬浮窗。\n请在电脑上用新版 Chrome 或 Edge 打开星课堂。\n\n不悬浮也能用：放映时按 Alt+Tab 切过来，点完再按一次切回去。',()=>{},'知道了');
   try{pip=await documentPictureInPicture.requestWindow({width:470,height:590});}catch(e){pip=null;return toast('悬浮窗没有打开，请再点一次');}
-  pill=false; const st=pip.document.createElement('style');st.textContent=$('style').textContent;pip.document.head.appendChild(st);pip.document.title='星星榜';
+  pill=false; const st=pip.document.createElement('style');st.textContent=$('style').textContent;pip.document.head.appendChild(st);pip.document.title='星课堂';
   pip.addEventListener('pagehide',()=>{pip=null;renderBar();});pip.addEventListener('resize',()=>{if(!pill)renderFloat();});
   renderFloat();renderBar();
   toast('悬浮窗已打开。现在去放映 PPT，它会一直浮在上面；这个网页不要关。',null,7000);
@@ -503,7 +517,7 @@ function renderFloat(){
 const VIEWS=[['board','课堂奖励','','点名 · 星星 · 升级'],['att','出勤参与','20%','出勤 10% · 参与 10%'],['tests','测试','50%','听说 20% · 认读 15% · 书写 15%'],['pbls','PBL','30%','过程 15% · 成果 15%'],['final','总成绩','100%','等级 · 学生报告']];
 function renderBar(){
   const b=$('#bar');if(!b)return;
-  b.innerHTML='<select id="classSel" title="切换班级"></select><div class="nav">'+VIEWS.map(v=>'<button data-v="'+v[0]+'" class="'+((view==='report'?'final':view)===v[0]?'on':'')+'"><span>'+v[1]+(v[2]?' <em>'+v[2]+'</em>':'')+'</span><small>'+v[3]+'</small></button>').join('')+'</div><span class="sp"></span>'+(view==='board'?'<button data-undo>↩ 撤销</button><button data-float title="让星星榜浮在 PPT 上面">'+(pip?'关闭悬浮':'⧉ 悬浮')+'</button><button class="primary" data-fin>下课小结</button>':'')+'<button data-more title="更多" aria-label="更多">⋯'+(needBackup()?'<span class="dot"></span>':'')+'</button>';
+  b.innerHTML='<span class="brand">⭐ 星课堂</span><select id="classSel" title="切换班级"></select><div class="nav">'+VIEWS.map(v=>'<button data-v="'+v[0]+'" class="'+((view==='report'?'final':view)===v[0]?'on':'')+'"><span>'+v[1]+(v[2]?' <em>'+v[2]+'</em>':'')+'</span><small>'+v[3]+'</small></button>').join('')+'</div><span class="sp"></span>'+(view==='board'?'<button data-undo>↩ 撤销</button><button data-float title="让星课堂浮在 PPT 上面">'+(pip?'关闭悬浮':'⧉ 悬浮')+'</button><button class="primary" data-fin>下课小结</button>':'')+'<button data-more title="更多" aria-label="更多">⋯'+(needBackup()?'<span class="dot"></span>':'')+'</button>';
   const s=$('#classSel');data.classes.forEach((c,i)=>{const o=document.createElement('option');o.value=i;o.textContent=c.name;s.appendChild(o);});s.appendChild(el('<option value="new">＋ 新建班级…</option>'));s.value=data.active;
   s.onchange=()=>{if(s.value==='new'){s.value=data.active;return openSetup();}data.active=+s.value;sel={tests:null,pbls:null};lastText='';save();render();};
   b.querySelectorAll('[data-v]').forEach(x=>x.onclick=()=>{view=x.dataset.v;render();});
@@ -635,8 +649,8 @@ function pageReport(p){
 function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name.replace(/[\\/:*?"<>|]/g,'-');document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);}
 
 /* ---- 备份 ---- */
-function backup(){data.dirty=[];data.lastBackup=ymd();save();download(new Blob([JSON.stringify({app:'starboard',v:3,savedAt:new Date().toISOString(),data})],{type:'application/json'}),'星星榜备份_'+ymd()+'.json');renderBar();toast('备份文件在「下载」文件夹里，建议再放一份到 U 盘或网盘',null,7000);}
-function restore(){const f=document.createElement('input');f.type='file';f.accept='.json,application/json';f.onchange=async()=>{let d;try{d=JSON.parse(await f.files[0].text());if(d.app!=='starboard'||!Array.isArray(d.data.classes)||!d.data.classes.every(c=>c.students&&c.lessons&&c.tests&&c.pbls))throw 0;}catch(e){return toast('这不是星星榜的备份文件');}
+function backup(){data.dirty=[];data.lastBackup=ymd();save();download(new Blob([JSON.stringify({app:'starboard',v:3,savedAt:new Date().toISOString(),data})],{type:'application/json'}),'星课堂备份_'+ymd()+'.json');renderBar();toast('备份文件在「下载」文件夹里，建议再放一份到 U 盘或网盘',null,7000);}
+function restore(){const f=document.createElement('input');f.type='file';f.accept='.json,application/json';f.onchange=async()=>{let d;try{d=JSON.parse(await f.files[0].text());if(d.app!=='starboard'||!Array.isArray(d.data.classes)||!d.data.classes.every(c=>c.students&&c.lessons&&c.tests&&c.pbls))throw 0;}catch(e){return toast('这不是星课堂的备份文件');}
   const go=()=>{if(data.classes.length)try{localStorage.setItem(KEY_PREV,JSON.stringify(data));}catch(e){}data=upgrade(d.data);data.active=Math.min(data.active||0,data.classes.length-1);data.dirty=data.dirty||[];view='board';sel={tests:null,pbls:null};save();document.querySelectorAll('.modal').forEach(m=>m.remove());render();toast('已恢复 '+data.classes.length+' 个班');};
   data.classes.length?ask('用备份里的 '+d.data.classes.length+' 个班（'+d.savedAt.slice(0,10)+'）替换这台电脑上现有的 '+data.classes.length+' 个班？\n\n'+data.classes.map(c=>c.name).join('、')+' 现有的成绩会被换掉。',go,'替换',true):go();};f.click();}
 
@@ -645,7 +659,7 @@ function preview(ta,box){const r=parseNames(ta.value);box.innerHTML=r.names.leng
 function openSetup(){
   const first=!data.classes.length;if(first){const a=$('#app');if(a)a.remove();if(pip)pip.close();}
   document.querySelectorAll('.modal[data-setup]').forEach(x=>x.remove());
-  const m=modal('<h1>'+(first?'课堂星星榜':'新建班级')+'</h1><p class="dim">名单只贴一次，以后每天打开就能用。</p><label class="f">班级名称</label><input data-n placeholder="6A"><label class="f">学生名单：一行一个名字，可以从 Excel 直接复制</label><textarea placeholder="Khalifa Al Mansoori&#10;Fatima Al Zaabi&#10;Ahmed Al Nuaimi"></textarea><div data-pv></div><div class="row">'+(first?'':'<button data-c>取消</button>')+'<button class="primary" data-ok>保存，开始上课</button></div>'+(first?'<div class="row" style="justify-content:center;gap:18px"><button class="link" style="flex:none" data-r>从备份恢复</button><button class="link" style="flex:none" data-g>使用说明</button></div>':'')+'<div class="byline">Designed by Dr. Zhou Fang · v3.1</div>');
+  const m=modal('<h1>'+(first?'⭐ 星课堂':'新建班级')+'</h1>'+(first?'<p class="subt">课堂奖励与成绩一体化工具</p>':'')+'<p class="dim">名单只贴一次，以后每天打开就能用。</p><label class="f">班级名称</label><input data-n placeholder="6A"><label class="f">学生名单：一行一个名字，可以从 Excel 直接复制</label><textarea placeholder="Khalifa Al Mansoori&#10;Fatima Al Zaabi&#10;Ahmed Al Nuaimi"></textarea><div data-pv></div><div class="row">'+(first?'':'<button data-c>取消</button>')+'<button class="primary" data-ok>保存，开始上课</button></div>'+(first?'<div class="row" style="justify-content:center;gap:18px"><button class="link" style="flex:none" data-r>从备份恢复</button><button class="link" style="flex:none" data-g>使用说明</button></div>':'')+'<div class="byline">Designed by Dr. Zhou Fang · 2026.12 升级版</div>');
   m.dataset.setup=1;if(first)m.style.background='var(--bg)';
   const ta=m.querySelector('textarea'),pv=m.querySelector('[data-pv]');ta.oninput=()=>preview(ta,pv);
   if(first){m.querySelector('[data-r]').onclick=restore;m.querySelector('[data-g]').onclick=guide;}else m.querySelector('[data-c]').onclick=m.close;
@@ -653,7 +667,7 @@ function openSetup(){
 }
 function openEdit(){
   const c=cur();let list=c.students.map(s=>({id:s.id,name:s.name}));
-  const m=modal('<h1>改名单</h1><p class="dim">改拼写不影响星星和成绩。</p><label class="f">班级名称</label><input data-n value="'+esc(c.name)+'"><label class="f">学生</label><div class="elist"></div><label class="f">加学生：一行一个名字，加在最后</label><textarea style="height:74px"></textarea><div class="row"><button data-c>取消</button><button class="primary" data-ok>保存</button></div><div class="byline">Designed by Dr. Zhou Fang · v3.1</div>');
+  const m=modal('<h1>改名单</h1><p class="dim">改拼写不影响星星和成绩。</p><label class="f">班级名称</label><input data-n value="'+esc(c.name)+'"><label class="f">学生</label><div class="elist"></div><label class="f">加学生：一行一个名字，加在最后</label><textarea style="height:74px"></textarea><div class="row"><button data-c>取消</button><button class="primary" data-ok>保存</button></div><div class="byline">Designed by Dr. Zhou Fang · 2026.12 升级版</div>');
   const box=m.querySelector('.elist'),draw=()=>{box.replaceChildren(...list.map((x,i)=>{const r=el('<div class="er"><i>'+(i+1)+'</i><input dir="auto"><button class="danger" title="移出名单">移出</button></div>');const q=r.querySelector('input');q.value=x.name;q.oninput=()=>x.name=q.value;r.querySelector('button').onclick=()=>{list.splice(i,1);draw();};return r;}));};draw();
   m.querySelector('[data-c]').onclick=m.close;
   m.querySelector('[data-ok]').onclick=()=>{
@@ -672,11 +686,12 @@ function openReset(){
   m.querySelector('[data-d]').onclick=()=>ask('删除「'+c.name+'」？名单、星星和全部成绩都会删掉，不能撤销。',()=>{prev();data.classes.splice(data.active,1);data.active=0;view='board';save();m.close();render();},'删除',true);
 }
 function guide(){
-  const m=modal('<h1>怎么用</h1><ol class="steps"><li><b>点名：点一下名字 = ✓ 出勤</b><br><span>左上角点一下是缺勤，再点是迟到。人基本到齐时，先点出缺勤的，再点「其余全部出勤」。</span></li><li><b>给星：点过名以后，再点名字 = ⭐</b><br><span>每满 10 颗升一级：LV1、LV2、LV3……右上角 ⚠ 是警告；有警告的学生，点名字先消一个警告。</span></li><li><b>想记原因：点右下角 ▼</b><br><span>给了星或警告以后才出现，中英双语，可以不选。原因会显示在下课小结里，也会导出到 Excel。</span></li><li><b>放 PPT 时：点「⧉ 悬浮」</b><br><span>会弹出一个小窗，一直浮在 PPT 上面。不用时点「收起」，缩成一小条。星星榜的网页不要关。</span></li><li><b>下课：点「下课小结」，记入成绩册</b><br><span>参与分默认 7 分，你只改突出的几个。星星是奖励，几颗星算优秀由你定。</span></li><li><b>测试和 PBL：做一次，记一次</b><br><span>一学期一次也行，两次也行，自动取平均，空着的不扣分。</span></li><li><b>期末：打开「总成绩」</b><br><span>全班总成绩可以打印或导出 Excel；点「学生报告」，每个学生一页，评语自动写好，可以改。</span></li><li><b>成绩只存在这台电脑的这个浏览器里</b><br><span>换电脑或清理浏览器就没了。看到「⋯」上有红点，就点「备份到文件」。</span></li></ol><button class="primary wide">知道了</button>');
-  m.style.zIndex=30;m.querySelector('button').onclick=()=>{m.close();try{localStorage.setItem(KEY+'.guide','1');}catch(e){}};
+  const m=modal('<div class="hello"><h1>⭐ 欢迎使用「星课堂」全新升级版</h1><p>课堂奖励与成绩一体化工具：点名、奖励、测试、PBL、期末总成绩，一个网页全部搞定。'+(returning?'<br><b>就是您用过的星星榜，现在更强了。原来的班级和星星都在。</b>':'')+'</p></div><h2 class="gh">1 分钟看懂怎么用</h2><ol class="steps"><li><b>点名：点一下名字 = ✓ 出勤</b><br><span>左上角点一下是缺勤，再点是迟到。人基本到齐时，先点出缺勤的，再点「其余全部出勤」。</span></li><li><b>给星：点过名以后，再点名字 = ⭐</b><br><span>每满 10 颗升一级：LV1、LV2、LV3……右上角 ⚠ 是警告；有警告的学生，点名字先消一个警告。</span></li><li><b>想记原因：点右下角 ▼</b><br><span>给了星或警告以后才出现，中英双语，可以不选。原因会显示在下课小结里，也会导出到 Excel。</span></li><li><b>放 PPT 时：点「⧉ 悬浮」</b><br><span>会弹出一个小窗，一直浮在 PPT 上面。不用时点「收起」，缩成一小条。星课堂的网页不要关。</span></li><li><b>下课：点「下课小结」，记入成绩册</b><br><span>参与分默认 7 分，你只改突出的几个。星星是奖励，几颗星算优秀由你定。</span></li><li><b>测试和 PBL：做一次，记一次</b><br><span>一学期一次也行，两次也行，自动取平均，空着的不扣分。</span></li><li><b>期末：打开「总成绩」</b><br><span>全班总成绩可以打印或导出 Excel；点「学生报告」，每个学生一页，评语自动写好，可以改。</span></li><li><b>成绩只存在这台电脑的这个浏览器里</b><br><span>换电脑或清理浏览器就没了。看到「⋯」上有红点，就点「备份到文件」。</span></li></ol><button class="primary wide">进入星课堂</button>','guide');
+  m.style.zIndex=30;m.querySelector('button').onclick=()=>{m.close();try{localStorage.setItem(KEY+'.guide2','1');}catch(e){}};
 }
 
-const seen=localStorage.getItem(KEY+'.guide'),fresh=!localStorage.getItem(KEY)&&!!localStorage.getItem(KEY_OLD);
+const returning=!!(localStorage.getItem(KEY)||localStorage.getItem(KEY_OLD));
+const seen=localStorage.getItem(KEY+'.guide2'),fresh=!localStorage.getItem(KEY)&&!!localStorage.getItem(KEY_OLD);
 if(load())render();else openSetup();
 if(!seen)guide();
 if(fresh&&data.classes.length)toast('已把旧版的 '+data.classes.length+' 个班带过来，旧版数据没有改动',null,7000);
