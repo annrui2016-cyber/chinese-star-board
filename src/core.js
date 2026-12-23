@@ -4,7 +4,7 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const ymd=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const md=s=>{const p=String(s||'').split('-');return p.length===3?(+p[1])+'月'+(+p[2])+'日':'';};
 const newStu=name=>({id:uid(),name,star:0,bank:0,warn:0,att:-1});   // att：-1 未点名 0 出勤 1 缺勤 2 迟到
-const newClass=(name,names)=>({id:uid(),name,students:names.map(newStu),hist:[],giftMode:false,giftIcon:'',since:'',draft:{},lessons:[],tests:[],pbls:[],info:{school:'',teacher:'',term:''}});
+const newClass=(name,names)=>({id:uid(),name,students:names.map(newStu),hist:[],giftMode:false,giftIcon:'',since:'',on:0,draft:{},lessons:[],tests:[],pbls:[],info:{school:'',teacher:'',term:''}});
 
 // 三类记录单：做几次算几次，空白不计入（与《课堂记录与成绩跟踪表》同一套规则）
 const KINDS={
@@ -66,6 +66,8 @@ const totOf=s=>s.bank+s.star, lvOf=s=>Math.floor(totOf(s)/10);
 // 以前的版本默认全员出勤；改成老师点名后，没有任何标记的一律退回「未点名」
 function upgrade(d){
   if(!d.roll){d.classes.forEach(c=>c.students.forEach(s=>{if(!s.att&&!s.star&&!s.warn)s.att=-1;}));d.roll=1;}
+  // on：上课开始的时刻，0 = 没在上课，1 = 正在上但不知几点开始（旧数据）。看板上有标记就说明课还没结束
+  d.classes.forEach(c=>{if(c.on===undefined)c.on=c.students.some(s=>s.star||s.warn||s.att>=0)?1:0;});
   if(!d.dirty)d.dirty=[];
   return d;
 }
