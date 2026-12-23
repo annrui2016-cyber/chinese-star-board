@@ -1,0 +1,314 @@
+/* ===== 界面 ===== */
+let data={v:3,roll:1,classes:[],active:0,dirty:[],lastBackup:''}, view='board', sel={tests:null,pbls:null}, pip=null, pill=false, pipSize=null, lastHit=null, lastText='';
+const $=s=>document.querySelector(s), esc=xesc, cur=()=>data.classes[data.active];
+const el=(html,doc=document)=>{const t=doc.createElement('template');t.innerHTML=html.trim();return t.content.firstElementChild;};
+
+function save(){
+  try{localStorage.setItem(KEY,JSON.stringify(data));return true;}
+  catch(e){toast('没有保存成功：浏览器存储空间不足。请马上点「⋯ → 备份到文件」',null,9000);return false;}
+}
+function touchLedger(){const t=ymd();if(!data.dirty.includes(t))data.dirty.push(t);save();}
+const needBackup=()=>data.dirty.length>=3;
+
+function load(){
+  try{const d=JSON.parse(localStorage.getItem(KEY)||'null');if(d&&Array.isArray(d.classes)){data=upgrade(d);return d.classes.length>0;}}catch(e){}
+  try{const m=migrateOld(localStorage.getItem(KEY_OLD));if(m){data=upgrade(m);save();return true;}}catch(e){}
+  return false;
+}
+// 同一工具开了两个标签页时，跟着最新的那份走，避免旧页面覆盖新成绩
+window.addEventListener('storage',e=>{if(e.key===KEY&&e.newValue){data=upgrade(JSON.parse(e.newValue));if(data.classes.length)render();else openSetup();}});
+
+/* ---- 弹层 ---- */
+function modal(html,cls){const m=el('<div class="modal"><div class="panel '+(cls||'')+'" role="dialog" aria-modal="true">'+html+'</div></div>');document.body.appendChild(m);m.close=()=>m.remove();return m;}
+function ask(msg,yes,label,danger){const m=modal('<p style="white-space:pre-line;font-size:15px"></p><div class="row"><button data-n>取消</button><button data-y class="primary"></button></div>');m.firstChild.style.maxWidth='440px';m.style.zIndex=30;m.querySelector('p').textContent=msg;const y=m.querySelector('[data-y]');y.textContent=label||'确定';if(danger)y.style.background=y.style.borderColor='var(--warn)';m.querySelector('[data-n]').onclick=m.close;y.onclick=()=>{m.close();yes();};y.focus();}
+let toastT;
+function toast(msg,btn,ms){document.querySelectorAll('.toast').forEach(x=>x.remove());const t=el('<div class="toast" role="status"><span></span></div>');t.firstChild.textContent=msg;if(btn){const b=el('<button></button>');b.textContent=btn[0];b.onclick=()=>{t.remove();btn[1]();};t.appendChild(b);}document.body.appendChild(t);clearTimeout(toastT);toastT=setTimeout(()=>t.remove(),ms||4500);}
+function menu(anchor,items){closeMenu();const m=el('<div class="menu"></div>');items.forEach(i=>{if(i==='-')return m.appendChild(el('<hr>'));if(i.t)return m.appendChild(el('<div class="t">'+esc(i.t)+'</div>'));const b=el('<button></button>');b.textContent=i[0];if(i[2])b.className=i[2];b.onclick=()=>{closeMenu();i[1]();};m.appendChild(b);});document.body.appendChild(m);const r=anchor.getBoundingClientRect();m.style.left=Math.max(6,Math.min(r.left,innerWidth-m.offsetWidth-8))+'px';m.style.top=Math.max(6,Math.min(r.bottom+4,innerHeight-m.offsetHeight-8))+'px';setTimeout(()=>document.addEventListener('pointerdown',outside),0);return m;}
+const outside=e=>{if(!e.target.closest('.menu'))closeMenu();};
+function closeMenu(){document.querySelectorAll('.menu').forEach(m=>m.remove());document.removeEventListener('pointerdown',outside);}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu();});
+
+/* ---- 看板动作 ---- */
+function snap(c,lesson){const o={st:{},gm:c.giftMode,gi:c.giftIcon,since:c.since,draft:c.draft};c.students.forEach(s=>o.st[s.id]=[s.star,s.bank,s.warn,s.att]);if(lesson)o.lesson=lesson;c.hist.push(o);if(c.hist.length>80)c.hist.shift();}
+const hasMarks=c=>c.students.some(s=>s.star||s.warn||s.att>=0);
+function act(id,type){
+  const c=cur(),s=c.students.find(x=>x.id===id); if(!s) return;
+  if(type!=='att'&&s.att===1) return;                       // 人不在教室，任何标记都不落他头上
+  if(!hasMarks(c)) c.since=ymd();
+  snap(c); let fx='';
+  if(type==='att') s.att={'-1':1,0:1,1:2,2:0}[s.att];
+  else if(type==='warn'){ if(s.att<0)s.att=0; s.warn=Math.min(3,s.warn+1); }
+  else if(s.att<0) s.att=0;                                 // 第一下 = 点名到了，之后才是给星
+  else if(s.warn>0) s.warn--;
+  else { s.star++; const t=totOf(s); fx=t%10===0?'level':t%5===0?'five':'one'; }
+  lastHit={id}; lastText=s.name.split(/\s+/)[0]+' '+(fx==='level'?'升到 LV'+lvOf(s)+'！':tallyOf(s)||'✓ 出勤');
+  save(); renderBoards(); lastHit=null;
+  if(fx){if(view==='board')effect(document,s,fx);if(pip&&!pill)effect(pip.document,s,fx);}
+}
+function allHere(){const c=cur();if(!c.students.some(s=>s.att<0))return;if(!hasMarks(c))c.since=ymd();snap(c);c.students.forEach(s=>{if(s.att<0)s.att=0;});lastText='其余都到了';save();renderBoards();}
+
+/* ---- 得星的效果：1 颗飘星，5 颗连发，满 10 颗升级 ---- */
+function effect(doc,s,kind){
+  const card=doc.querySelector('.stu[data-id="'+s.id+'"]');if(!card)return;
+  const r=card.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,put=(h,ms)=>{const e=el(h,doc);doc.body.appendChild(e);setTimeout(()=>e.remove(),ms);return e;};
+  card.classList.add(kind==='one'?'hit1':'hit5');
+  if(kind==='one') return put('<div class="fx fly" style="left:'+x+'px;top:'+y+'px">⭐<b>+1</b></div>',950);
+  const n=kind==='five'?14:26,big=Math.min(1,doc.documentElement.clientWidth/900),burst=el('<div class="fx" style="left:'+x+'px;top:'+y+'px"></div>',doc);
+  for(let i=0;i<n;i++){const a=i/n*6.283,d=(60+Math.random()*70)*(kind==='five'?1:1.7)*(.5+big/2);burst.appendChild(el('<i class="bit" style="--x:'+Math.round(Math.cos(a)*d)+'px;--y:'+Math.round(Math.sin(a)*d)+'px;animation-delay:'+(Math.random()*.12).toFixed(2)+'s">'+(i%3?'⭐':'✨')+'</i>',doc));}
+  doc.body.appendChild(burst);setTimeout(()=>burst.remove(),1500);
+  if(kind==='five') return put('<div class="fx five" style="left:'+x+'px;top:'+y+'px">'+(totOf(s)%10)+' ⭐ 太棒了！</div>',1500);
+  doc.querySelectorAll('.lvup').forEach(e=>e.remove());
+  const lv=lvOf(s),b=put('<div class="lvup"><div class="lvbox"><div class="lvt">LEVEL UP!</div><div class="lvn lv'+Math.min(lv,5)+'">'+(lv>=5?'👑 ':'')+'LV'+lv+'</div><div class="lvw" dir="auto"></div></div></div>',2600);
+  b.querySelector('.lvw').textContent=s.name;
+  for(let i=0;i<40;i++)b.prepend(el('<i class="cft" style="left:'+Math.random()*100+'%;background:'+['#f2c94c','#1f8a4c','#e08a3c','#2f6fb5','#e57373','#7b3fc4'][i%6]+';animation-delay:'+(Math.random()*.5).toFixed(2)+'s"></i>',doc));
+}
+function undo(){
+  const c=cur(),o=c.hist[c.hist.length-1];
+  if(!o) return toast('没有可撤销的操作');
+  const go=()=>{c.hist.pop();c.students.forEach(s=>{const v=o.st[s.id];if(v)[s.star,s.bank,s.warn,s.att]=v;});c.giftMode=o.gm;c.giftIcon=o.gi;c.since=o.since;c.draft=o.draft||{};
+    if(o.lesson){c.lessons=c.lessons.filter(l=>l.id!==o.lesson);touchLedger();} lastText='已撤销';save();render();};
+  const l=o.lesson&&c.lessons.find(x=>x.id===o.lesson);
+  if(l){window.focus();ask('上一步是把 '+md(l.date)+' 这节课记入成绩册。\n撤销后，这节课会从成绩册里拿掉，星星回到看板上。',go,'撤销记入');} else go();
+}
+function tallyOf(s,noLv){
+  if(s.att===1) return '缺勤';
+  const t=[],show=totOf(s)%10; if(s.att===2) t.push('迟到');
+  if(!noLv&&lvOf(s)) t.push('LV'+lvOf(s));
+  if(show) t.push(show<=4?'⭐'.repeat(show):'⭐×'+show);
+  if(s.warn&&s.warn<3) t.push('⚠'.repeat(s.warn));
+  return t.join(' ');
+}
+function cards(doc,grid,small){
+  const c=cur(),n=c.students.length,first=s=>s.name.split(/\s+/)[0].toLowerCase(),cnt={};
+  c.students.forEach(s=>cnt[first(s)]=(cnt[first(s)]||0)+1);
+  // 按窗口大小算出最合适的列数：全班一屏放下，不滚动、不被切掉
+  const W=grid.clientWidth-(small?12:20),H=grid.clientHeight-(small?12:14),gap=small?5:8;let best={s:0,c:1,r:n};
+  for(let k=1;k<=Math.min(n,12);k++){const r=Math.ceil(n/k),w=(W-gap*(k-1))/k,h=(H-gap*(r-1))/r,f=Math.min((w-(small?52:70))*.155,h*.29);if(f>best.s)best={s:f,c:k,r};}
+  grid.style.gridTemplateColumns='repeat('+best.c+',minmax(0,1fr))';grid.style.gridTemplateRows='repeat('+best.r+',minmax(0,1fr))';
+  grid.style.setProperty('--fs',Math.max(small?12:14,Math.min(best.s,small?22:36))+'px');
+  grid.replaceChildren(...c.students.map(s=>{
+    const p=s.name.split(/\s+/);let cls='stu';
+    if(s.att===1)cls+=' is-abs';else if(s.warn)cls+=' has-warn'+(s.warn>=3?' warn3':'');else if(s.att===2)cls+=' is-late';else if(totOf(s))cls+=' has-star';if(s.att<0)cls+=' no-roll';else if(s.att===0)cls+=' is-here';
+    if(cnt[first(s)]>1)cls+=' dup'; if(lastHit&&lastHit.id===s.id)cls+=' pop';
+    const e=el('<div class="'+cls+'" tabindex="0" role="button"><div class="nm" dir="auto"></div><div class="rest" dir="auto"></div><div class="tally"></div><button class="cb a"></button><button class="cb w" title="记一次警告">⚠</button></div>',doc);
+    e.querySelector('.nm').textContent=p[0]; if(s.warn>=3)e.querySelector('.nm').appendChild(el('<span class="w3">⚠3</span>',doc));
+    const rest=e.querySelector('.rest');rest.textContent=p.slice(1).join(' ');if(p.length<2||(small&&cnt[first(s)]<2))rest.hidden=true;
+    e.title=s.name;e.dataset.id=s.id;const ty=e.querySelector('.tally'),lv=lvOf(s);ty.textContent=tallyOf(s,true);
+    if(lv&&s.att!==1)ty.prepend(el('<span class="lv lv'+Math.min(lv,5)+'">'+(lv>=5?'👑':'')+'LV'+lv+'</span>',doc));
+    if(totOf(s)&&s.att!==1)e.appendChild(el('<div class="xp" title="再得 '+(10-totOf(s)%10)+' 颗升到 LV'+(lv+1)+'"><i style="width:'+totOf(s)%10*10+'%"></i></div>',doc));
+    const a=e.querySelector('.a');a.textContent=s.att===2?'⏰':s.att===0?'✓':'🚫';a.title=['还没点名，点一下记缺勤','已出勤，点一下改为缺勤','缺勤，点一下改为迟到','迟到，点一下改为出勤'][s.att+1];
+    e.onclick=()=>act(s.id,'star');e.onkeydown=v=>{if(v.target===e&&(v.key==='Enter'||v.key===' ')){v.preventDefault();act(s.id,'star');}};
+    a.onclick=v=>{v.stopPropagation();act(s.id,'att');};e.querySelector('.w').onclick=v=>{v.stopPropagation();act(s.id,'warn');};
+    return e;}));
+}
+function renderBoards(){if(view==='board'&&$('#grid')){renderRoll();cards(document,$('#grid'),false);}renderFloat();}
+function renderRoll(){
+  const c=cur(),n=v=>c.students.filter(s=>s.att===v).length,left=n(-1);
+  $('#roll').innerHTML='<span class="rc here">✓ 出勤 <b>'+n(0)+'</b></span><span class="rc abs">🚫 缺勤 <b>'+n(1)+'</b></span><span class="rc late">⏰ 迟到 <b>'+n(2)+'</b></span>'+(left?'<span class="rc">未点名 <b>'+left+'</b></span><button data-all>其余全部出勤</button>':'')+'<span class="sp"></span><span class="tip">点名字：第一下 ✓ 出勤，再点 ⭐　左上角：缺勤 → 迟到　右上角：警告</span>';
+  const b=$('#roll [data-all]');if(b)b.onclick=allHere;
+}
+
+/* ---- 悬浮窗：浏览器自带的「文档画中画」，会一直压在 PPT 放映上面 ---- */
+async function toggleFloat(){
+  if(pip){pip.close();return;}
+  if(!('documentPictureInPicture' in window)) return ask('这个浏览器不支持悬浮窗。\n请在电脑上用新版 Chrome 或 Edge 打开星星榜。\n\n不悬浮也能用：放映时按 Alt+Tab 切过来，点完再按一次切回去。',()=>{},'知道了');
+  try{pip=await documentPictureInPicture.requestWindow({width:470,height:590});}catch(e){pip=null;return toast('悬浮窗没有打开，请再点一次');}
+  pill=false; const st=pip.document.createElement('style');st.textContent=$('style').textContent;pip.document.head.appendChild(st);pip.document.title='星星榜';
+  pip.addEventListener('pagehide',()=>{pip=null;renderBar();});pip.addEventListener('resize',()=>{if(!pill)renderFloat();});
+  renderFloat();renderBar();
+  toast('悬浮窗已打开。现在去放映 PPT，它会一直浮在上面；这个网页不要关。',null,7000);
+}
+function setPill(v){if(!pip)return;if(v)pipSize=[pip.outerWidth,pip.outerHeight];pill=v;try{pip.resizeTo(...(v?[300,100]:(pipSize||[480,620])));}catch(e){}renderFloat();}
+function renderFloat(){
+  if(!pip||!data.classes.length)return;const d=pip.document,b=d.body,c=cur();b.className='float'+(pill?' pill':'');
+  if(pill){b.replaceChildren(el('<div class="fb"><span class="last"></span><button data-u title="撤销">↩</button><button data-x class="primary">展开</button></div>',d));b.querySelector('.last').textContent=lastText||('⭐ '+c.name);b.querySelector('[data-x]').onclick=()=>setPill(false);}
+  else{
+    let g=b.querySelector('.grid');
+    if(!g){b.replaceChildren(el('<div class="fb"><b></b><span class="sp"></span><button data-all>其余全到</button><button data-u>↩ 撤销</button><button data-x class="primary">收起</button></div>',d),el('<div class="grid"></div>',d));g=b.querySelector('.grid');b.querySelector('[data-x]').onclick=()=>setPill(true);}
+    b.querySelector('b').textContent=c.name;const al=b.querySelector('[data-all]');al.hidden=!c.students.some(s=>s.att<0);al.onclick=allHere;cards(d,g,true);
+  }
+  b.querySelector('[data-u]').onclick=undo;
+}
+
+/* ---- 主框架 ---- */
+const VIEWS=[['board','课堂奖励','','点名 · 星星 · 升级'],['att','出勤参与','20%','出勤 10% · 参与 10%'],['tests','测试','50%','听说 20% · 认读 15% · 书写 15%'],['pbls','PBL','30%','过程 15% · 成果 15%'],['final','总成绩','100%','等级 · 学生报告']];
+function renderBar(){
+  const b=$('#bar');if(!b)return;
+  b.innerHTML='<select id="classSel" title="切换班级"></select><div class="nav">'+VIEWS.map(v=>'<button data-v="'+v[0]+'" class="'+((view==='report'?'final':view)===v[0]?'on':'')+'"><span>'+v[1]+(v[2]?' <em>'+v[2]+'</em>':'')+'</span><small>'+v[3]+'</small></button>').join('')+'</div><span class="sp"></span>'+(view==='board'?'<button data-undo>↩ 撤销</button><button data-float title="让星星榜浮在 PPT 上面">'+(pip?'关闭悬浮':'⧉ 悬浮')+'</button><button class="primary" data-fin>下课小结</button>':'')+'<button data-more title="更多" aria-label="更多">⋯'+(needBackup()?'<span class="dot"></span>':'')+'</button>';
+  const s=$('#classSel');data.classes.forEach((c,i)=>{const o=document.createElement('option');o.value=i;o.textContent=c.name;s.appendChild(o);});s.appendChild(el('<option value="new">＋ 新建班级…</option>'));s.value=data.active;
+  s.onchange=()=>{if(s.value==='new'){s.value=data.active;return openSetup();}data.active=+s.value;sel={tests:null,pbls:null};lastText='';save();render();};
+  b.querySelectorAll('[data-v]').forEach(x=>x.onclick=()=>{view=x.dataset.v;render();});
+  if(view==='board'){b.querySelector('[data-undo]').onclick=undo;b.querySelector('[data-float]').onclick=toggleFloat;b.querySelector('[data-fin]').onclick=finish;}
+  const m=b.querySelector('[data-more]');m.onclick=()=>menu(m,[['改名单 / 班名',openEdit],'-',['备份到文件'+(needBackup()?'（有新成绩未备份）':''),backup],['从备份恢复…',restore],'-',['重置…',openReset],['使用说明',guide]]);
+}
+function render(){
+  if(!data.classes.length)return openSetup();
+  if(!$('#app'))document.body.prepend(el('<div id="app"><div class="bar" id="bar"></div><div id="main" style="display:contents"></div></div>'));
+  renderBar();const m=$('#main');
+  if(view==='board'){m.innerHTML='<div class="sub" id="roll"></div><div class="grid" id="grid"></div>';renderRoll();cards(document,$('#grid'),false);}
+  else{m.innerHTML='<div class="page"></div>';({att:pageAtt,tests:p=>pageSheet(p,'tests'),pbls:p=>pageSheet(p,'pbls'),final:pageFinal,report:pageReport})[view](m.firstChild);}
+  renderFloat();
+}
+window.addEventListener('resize',()=>{if(view==='board'&&$('#grid'))cards(document,$('#grid'),false);});
+const secret='<span class="dim sm noprint">这一页有成绩，请不要投影</span>';
+
+/* ---- 下课小结：星星是激励，参与分由老师定 ---- */
+function finish(){
+  const un=cur().students.filter(s=>s.att<0);
+  if(un.length){
+    const m=modal('<h1>还有 '+un.length+' 人没点名</h1><p style="margin:8px 0 14px;line-height:1.7" dir="auto">'+un.slice(0,12).map(s=>esc(s.name)).join('、')+(un.length>12?' 等':'')+'</p><button class="primary wide" data-v="0">都到了，算出勤</button><button class="wide" data-v="1" style="margin-top:8px">都没来，算缺勤</button><button class="wide" data-b style="margin-top:8px">回去点名</button>');m.firstChild.style.maxWidth='460px';
+    m.querySelector('[data-b]').onclick=m.close;
+    m.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{const c=cur();if(!hasMarks(c))c.since=ymd();snap(c);c.students.forEach(s=>{if(s.att<0)s.att=+b.dataset.v;});save();m.close();renderBoards();finish();});
+    return;
+  }
+  const c=cur(),top=c.students.filter(s=>s.att!==1&&s.star>0).sort((a,b)=>b.star-a.star);
+  if(!top.length)return summary();
+  const list=top.length<=3?top:top.filter(s=>s.star>=top[2].star),vals=[...new Set(list.map(s=>s.star))];
+  const m=modal('<div class="dim" style="letter-spacing:3px;font-weight:700">今日之星</div><div class="en">🎉 Today\'s Stars 🎉</div>'+list.map(s=>'<div class="srow"><span>'+(['🥇','🥈','🥉'][vals.indexOf(s.star)]||'⭐')+'</span><span dir="auto">'+esc(s.name)+'</span><span>⭐×'+s.star+'</span></div>').join('')+'<button class="primary wide" style="margin-top:8px">下课小结 →</button>','celeb');
+  const cf=el('<div class="confetti"></div>');for(let i=0;i<64;i++)cf.appendChild(el('<i style="left:'+Math.random()*100+'%;background:'+['#f2c94c','#1f8a4c','#e08a3c','#5f8571','#e57373','#f2994a'][i%6]+';animation-delay:'+Math.random()*.7+'s;animation-duration:'+(2.4+Math.random()*1.7)+'s"></i>'));
+  m.prepend(cf);m.querySelector('button').onclick=()=>{m.close();summary();};
+}
+function summary(){
+  const c=cur(),here=c.students.filter(s=>s.att!==1),mark=here.filter(s=>s.star||s.warn).sort((a,b)=>b.star-a.star||a.warn-b.warn),others=here.filter(s=>!s.star&&!s.warn),abs=c.students.filter(s=>s.att===1),late=c.students.filter(s=>s.att===2);
+  const date=hasMarks(c)&&c.since?c.since:ymd(),P=s=>c.draft[s.id]||7;
+  const row=s=>'<div class="pr" data-s="'+s.id+'"><span class="pn" dir="auto">'+esc(s.name)+'</span><span class="sm">'+(s.star?'⭐×'+s.star:'')+(s.warn?' ⚠×'+s.warn:'')+'</span><span class="seg">'+[[10,'优秀 10'],[7,'正常 7'],[3,'不佳 3']].map(x=>'<button data-p="'+x[0]+'" class="x'+x[0]+(P(s)===x[0]?' on':'')+'">'+x[1]+'</button>').join('')+'</span></div>';
+  const m=modal('<h1>下课小结 · '+esc(c.name)+'</h1><p class="dim">“效率 + 准确”，为教学和评估护航</p>'+
+    '<div class="box"><h3>参与分：默认都是 7 分，只改突出的</h3><div class="plist">'+(mark.length?mark.map(row).join(''):'<div class="dim sm">本节课没有人得星或被警告。</div>')+
+    (others.length?'<details style="margin-top:8px"><summary>其他 '+others.length+' 人，都按正常 7 分</summary>'+others.map(row).join('')+'</details>':'')+'</div></div>'+
+    '<div class="box"><h3>出勤</h3><div class="sm" style="line-height:1.7">'+(abs.length||late.length?(abs.length?'🚫 缺勤：'+abs.map(s=>esc(s.name)).join('、')+'<br>':'')+(late.length?'⏰ 迟到：'+late.map(s=>esc(s.name)).join('、')+'（算出勤）':''):'全勤')+'</div></div>'+
+    '<div class="row" style="align-items:center"><span class="sm">上课日期</span><input type="date" value="'+date+'" max="'+ymd()+'"><span class="sm miss" data-dupe></span></div>'+
+    '<button class="primary wide" data-keep style="margin-top:14px">记入成绩册，星星留着继续升级</button><button class="wide" data-rec style="margin-top:8px">记入成绩册，星星清零</button>'+
+    '<div class="row" style="justify-content:center;gap:18px"><button class="link" style="flex:none" data-back>继续上课</button><button class="link" style="flex:none" data-wipe>不记成绩，只清空</button></div>');
+  const di=m.querySelector('input[type=date]'),dupe=()=>{const n=c.lessons.filter(l=>l.date===di.value).length;m.querySelector('[data-dupe]').textContent=n?'这一天已记过 '+n+' 节，会再加一节':'';};di.onchange=dupe;dupe();
+  m.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{const r=b.closest('.pr');c.draft[r.dataset.s]=+b.dataset.p;save();r.querySelectorAll('[data-p]').forEach(x=>x.classList.toggle('on',x===b));});
+  const rec=keep=>{
+    if(!di.value)return toast('请先选上课日期');
+    const id=uid(),r={};snap(c,id);
+    c.students.forEach(s=>r[s.id]=s.att===1?{a:1}:{a:s.att,p:P(s),s:s.star,w:s.warn});
+    c.lessons.push({id,date:di.value,rec:r});clearBoard(c,keep);if(keep)c.giftMode=true;touchLedger();m.close();lastText='';render();
+    needBackup()?toast('已记入成绩册。有几天的成绩还没备份',['现在备份',backup],9000):toast('已记入成绩册：'+md(di.value)+'，共 '+c.lessons.length+' 节');
+  };
+  m.querySelector('[data-rec]').onclick=()=>c.giftMode&&c.students.some(s=>totOf(s))?ask('「'+c.name+'」正在攒星升级。清零会把以前攒的星星和等级也一起清掉。\n（成绩照常记入；点错了可以撤销）',()=>rec(false),'清零'):rec(false);
+  m.querySelector('[data-keep]').onclick=()=>rec(true);
+  m.querySelector('[data-back]').onclick=m.close;
+  m.querySelector('[data-wipe]').onclick=()=>ask('这节课不进成绩册，直接清空看板上的星星、警告和考勤？'+(c.giftMode?'\n以前攒的星星会保留。':''),()=>{snap(c);clearBoard(c,c.giftMode,true);save();m.close();render();toast('已清空，没有记入成绩册');},'清空');
+}
+function clearBoard(c,keep,drop){c.students.forEach(s=>{if(keep){if(!drop)s.bank+=s.star;}else s.bank=0;s.star=0;s.warn=0;s.att=-1;});if(!keep){c.giftMode=false;c.giftIcon='';}c.draft={};c.since='';}
+
+/* ---- 出勤参与 ---- */
+function pageAtt(p){
+  const c=cur(),L=sortedLessons(c);
+  p.innerHTML='<div class="head"><h2>出勤参与</h2>'+secret+'<span class="sp"></span><button data-add>＋ 补记一节课</button></div>'+(L.length?'<div class="tw"><table><thead><tr><th class="n">学生</th><th>出勤<br>/10</th><th>参与<br>/10</th>'+L.map((l,i)=>'<th class="lh" data-l="'+l.id+'" title="点一下改日期或删除">第'+(i+1)+'节<br>'+md(l.date)+'</th>').join('')+'</tr></thead><tbody>'+c.students.map((s,i)=>{const x=scoreOf(c,s.id);return '<tr><td class="n" dir="auto"><i>'+(i+1)+'</i>'+esc(s.name)+'</td><td class="av">'+(x.att??'—')+'</td><td class="av">'+(x.part??'—')+'</td>'+L.map(l=>'<td class="cell" data-l="'+l.id+'" data-s="'+s.id+'">'+cellText(l.rec[s.id])+'</td>').join('')+'</tr>';}).join('')+'</tbody></table></div><div class="rub">点格子可以改。　·  正常 7 分　⭐ 优秀 10 分　⚠ 不佳 3 分　🚫 缺勤　⏰ 迟到（算出勤）　— 未入班，不计</div>':'<div class="empty">还没有记录。<br>每次下课点「下课小结 → 记入成绩册」，这里就多一节课。<br><span class="dim">以前上过的课，可以用「补记一节课」加进来。</span></div>');
+  p.querySelector('[data-add]').onclick=()=>{const m=modal('<h1>补记一节课</h1><p class="dim">先按全班出勤、正常 7 分记，再点格子改个别人。</p><label class="f">上课日期</label><input type="date" value="'+ymd()+'" max="'+ymd()+'"><div class="row"><button data-n>取消</button><button class="primary" data-y>添加</button></div>');m.firstChild.style.maxWidth='420px';m.querySelector('[data-n]').onclick=m.close;m.querySelector('[data-y]').onclick=()=>{const d=m.querySelector('input').value;if(!d)return;const r={};c.students.forEach(s=>r[s.id]={a:0,p:7});c.lessons.push({id:uid(),date:d,rec:r});touchLedger();m.close();render();};};
+  p.querySelectorAll('td.cell').forEach(td=>td.onclick=()=>{
+    const l=c.lessons.find(x=>x.id===td.dataset.l),id=td.dataset.s,r=l.rec[id]||{},set=v=>()=>{if(v)l.rec[id]={...r,...v};else delete l.rec[id];const q=l.rec[id];if(q&&q.a!==1&&!q.p)q.p=7;const pg=$('.page'),t=$('.tw'),pos=[pg.scrollTop,t.scrollLeft];touchLedger();render();$('.page').scrollTop=pos[0];$('.tw').scrollLeft=pos[1];};
+    const a=r.a===1?0:(r.a||0),tk=v=>v?'✓ ':'　 ';
+    menu(td,[{t:c.students.find(s=>s.id===id).name+' · '+md(l.date)},[tk(r.a!==1&&r.p===10)+'⭐ 优秀 10',set({a,p:10})],[tk(r.a!==1&&r.p===7)+'· 正常 7',set({a,p:7})],[tk(r.a!==1&&r.p===3)+'⚠ 不佳 3',set({a,p:3})],'-',[tk(r.a===0)+'出勤',set({a:0})],[tk(r.a===2)+'⏰ 迟到',set({a:2})],[tk(r.a===1)+'🚫 缺勤',set({a:1})],[tk(!l.rec[id])+'— 未入班，不计',set(null)]]);
+  });
+  p.querySelectorAll('th.lh').forEach(th=>th.onclick=()=>{const l=c.lessons.find(x=>x.id===th.dataset.l);const m=modal('<h1>'+md(l.date)+' 这节课</h1><label class="f">上课日期</label><input type="date" value="'+l.date+'" max="'+ymd()+'"><div class="row"><button class="danger" data-d>删除这节课</button><button data-n>取消</button><button class="primary" data-y>保存</button></div>');m.firstChild.style.maxWidth='440px';m.querySelector('[data-n]').onclick=m.close;m.querySelector('[data-y]').onclick=()=>{const v=m.querySelector('input').value;if(v){l.date=v;touchLedger();}m.close();render();};m.querySelector('[data-d]').onclick=()=>ask('删除 '+md(l.date)+' 这节课全班的出勤和参与记录？',()=>{const i=c.lessons.indexOf(l);c.lessons.splice(i,1);touchLedger();m.close();render();toast('已删除 '+md(l.date)+' 这节课',['恢复',()=>{c.lessons.splice(i,0,l);touchLedger();render();}],9000);},'删除',true);});
+}
+
+/* ---- 测试 / PBL 记录单 ---- */
+function pageSheet(p,kind){
+  const c=cur(),K=KINDS[kind],T=c[kind];let t=T.find(x=>x.id===sel[kind])||T[T.length-1];
+  const add=()=>{const n={id:uid(),name:K.word+' '+(T.length+1),date:ymd(),scores:{}};T.push(n);sel[kind]=n.id;touchLedger();render();const f=$('.page input[data-name]');f.focus();f.select();};
+  p.innerHTML='<div class="head"><h2>'+K.word+'记录单</h2><div class="chips">'+T.map(x=>'<button data-t="'+x.id+'" class="'+(x===t?'on':'')+'">'+esc(x.name)+'</button>').join('')+(T.length?'<button data-new>＋ 新'+K.word+'</button>':'')+'</div>'+secret+'</div>'+
+  (!t?'<div class="empty"><b>一学期做几次，就记几次</b><br>一次也行，两次也行，最后取平均，空着的不计入、不扣分。<br><button class="primary" data-new>＋ 开始第一次'+K.word+'</button></div>':
+  '<div class="head"><input data-name value="'+esc(t.name)+'" style="width:230px;font-weight:600" aria-label="名称"><input type="date" data-date value="'+t.date+'" aria-label="日期"><span class="sm dim" data-cnt></span><span class="sp"></span><button class="danger" data-del>删除这次</button></div>'+
+  '<div class="tw"><table><thead><tr><th class="n">学生</th>'+K.cols.map(x=>'<th>'+x.n+' '+x.en+'<br>满分 '+x.m+'</th>').join('')+'<th>合计<br>/'+K.full+'</th></tr></thead><tbody>'+c.students.map((s,i)=>'<tr data-s="'+s.id+'"><td class="n" dir="auto"><i>'+(i+1)+'</i>'+esc(s.name)+'</td>'+K.cols.map((x,j)=>{const v=(t.scores[s.id]||{})[x.k];return '<td><input class="sc" inputmode="decimal" autocomplete="off" data-r="'+i+'" data-c="'+j+'" value="'+(v===undefined?'':v)+'" aria-label="'+esc(s.name)+' '+x.n+'"></td>';}).join('')+'<td class="tot"></td></tr>').join('')+'</tbody></table></div>'+
+  '<div class="rub">按回车跳到下一个学生。可以从 Excel 复制一整列直接粘贴。没参加的学生留空，不计入平均。<details><summary>评分标准</summary>'+K.rub.join('<br>')+'</details></div>');
+  p.querySelectorAll('[data-new]').forEach(b=>b.onclick=add);p.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{sel[kind]=b.dataset.t;render();});
+  if(!t)return;
+  p.querySelector('[data-name]').onchange=e=>{t.name=e.target.value.trim()||t.name;touchLedger();render();};
+  p.querySelector('[data-date]').onchange=e=>{if(e.target.value){t.date=e.target.value;touchLedger();}};
+  p.querySelector('[data-del]').onclick=()=>ask('删除「'+t.name+'」和全班这次的分数？',()=>{const i=T.indexOf(t);T.splice(i,1);sel[kind]=null;touchLedger();render();toast('已删除「'+t.name+'」',['恢复',()=>{T.splice(i,0,t);touchLedger();render();}],9000);},'删除',true);
+  const at=(r,k)=>p.querySelector('input.sc[data-r="'+r+'"][data-c="'+k+'"]');
+  const totals=()=>{let n=0;const bad=p.querySelectorAll('.bad').length;p.querySelectorAll('tr[data-s]').forEach(tr=>{const o=t.scores[tr.dataset.s]||{},v=K.cols.map(x=>o[x.k]).filter(x=>x!==undefined);if(v.length)n++;tr.querySelector('.tot').textContent=v.length?r1(v.reduce((a,b)=>a+b,0)):'';});const q=p.querySelector('[data-cnt]');q.textContent=bad?'有 '+bad+' 格超出范围，没有保存':'已录 '+n+' / '+c.students.length+' 人';q.style.color=bad?'var(--warn)':'';};
+  const put=(inp,raw)=>{const x=K.cols[+inp.dataset.c],sid=c.students[+inp.dataset.r].id,s=String(raw).trim().replace(/[０-９．]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-0xFEE0)).replace(',','.');const ok=s===''||(/^\d+(\.\d+)?$/.test(s)&&+s<=x.m);inp.classList.toggle('bad',!ok);inp.title=ok?'':'请填 0–'+x.m;const o=t.scores[sid]=t.scores[sid]||{};if(ok&&s!=='')o[x.k]=+s;else delete o[x.k];if(!Object.keys(o).length)delete t.scores[sid];};
+  p.querySelectorAll('input.sc').forEach(inp=>{
+    inp.onfocus=()=>inp.select();inp.oninput=()=>{put(inp,inp.value);touchLedger();totals();};
+    inp.onkeydown=e=>{const d=e.key==='Enter'||e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0;if(d){e.preventDefault();const n=at(+inp.dataset.r+d,inp.dataset.c)||(d>0?at(0,+inp.dataset.c+1):null);if(n)n.focus();}};
+    inp.onpaste=e=>{const tx=e.clipboardData.getData('text').replace(/\r/g,'').replace(/\n$/,'');if(!/[\n\t]/.test(tx))return;e.preventDefault();tx.split('\n').forEach((ln,i)=>ln.split('\t').forEach((v,j)=>{const n=at(+inp.dataset.r+i,+inp.dataset.c+j);if(n){n.value=v.trim();put(n,v);}}));touchLedger();totals();};
+  });totals();
+}
+
+/* ---- 总成绩 ---- */
+function pageFinal(p){
+  const c=cur(),sc=c.students.map(s=>scoreOf(c,s.id)),K=['att','part','ls','rd','wr','pr','ou'],f=v=>v===null?'<span class="dim">—</span>':v,mean=k=>{const a=sc.map(x=>x[k]).filter(x=>x!==null);return a.length?r1(avg(a)):'';};
+  p.innerHTML='<div class="head"><h2>'+esc(c.name)+' 总成绩</h2>'+secret+'<span class="sp"></span><button class="noprint" data-rep>学生报告</button><button class="noprint" data-print>打印</button><button class="primary noprint" data-x>导出 Excel</button></div>'+
+  '<div class="meta noprint">'+[['school','学校'],['teacher','教师'],['term','学期']].map(x=>'<label>'+x[1]+'<input data-i="'+x[0]+'" value="'+esc(c.info[x[0]]||'')+'"></label>').join('')+'</div>'+
+  '<p class="sm dim" style="margin-bottom:8px">已记 '+c.lessons.length+' 节课，'+c.tests.length+' 次测试，'+c.pbls.length+' 次 PBL。各项取平均，做几次算几次。</p>'+
+  '<div class="tw"><table><thead><tr><th class="n">学生</th><th>出勤<br>/10</th><th>参与<br>/10</th><th>听说<br>/20</th><th>认读<br>/15</th><th>书写<br>/15</th><th>过程<br>/15</th><th>成果<br>/15</th><th>总分<br>/100</th><th>等级</th></tr></thead><tbody>'+c.students.map((s,i)=>'<tr><td class="n" dir="auto"><i>'+(i+1)+'</i>'+esc(s.name)+'</td>'+K.map(k=>'<td>'+f(sc[i][k])+'</td>').join('')+'<td class="tot">'+f(sc[i].total)+'</td><td>'+(sc[i].grade?'<b>'+sc[i].grade+'</b>':'<span class="miss" title="未录：'+sc[i].missing.join('、')+'">未录齐</span>')+'</td></tr>').join('')+'<tr class="mean"><td class="n">全班平均</td>'+[...K,'total'].map(k=>'<td>'+mean(k)+'</td>').join('')+'<td></td></tr></tbody></table></div><div class="rub noprint">「未录齐」：还有分项没有分数，现在的总分只是已录部分相加，所以先不给等级。学生确实没参加、要按 0 分算的，到记录单里填 0。等级按 MOE 16 档，仅供参考，上报以分数为准。</div>';
+  p.querySelectorAll('[data-i]').forEach(i=>i.onchange=()=>{c.info[i.dataset.i]=i.value.trim();save();});
+  p.querySelector('[data-rep]').onclick=()=>{view='report';render();};p.querySelector('[data-print]').onclick=()=>print();p.querySelector('[data-x]').onclick=()=>{download(makeXlsx(gradebookSheets(c)),c.name+'_总成绩_'+ymd()+'.xlsx');toast('已导出：总成绩、出勤参与、测试、PBL 共 4 张表');};
+}
+/* ---- 学生报告：每人一页 A4，给家长看，不放工具署名 ---- */
+let repSel='all';
+function pageReport(p){
+  const c=cur(),I=c.info;if(repSel!=='all'&&!c.students.some(s=>s.id===repSel))repSel='all';
+  const list=c.students.filter(s=>repSel==='all'||s.id===repSel),part=list.filter(s=>!scoreOf(c,s.id).grade);c.notes=c.notes||{};
+  const sheet=s=>{const x=scoreOf(c,s.id),cnt=(kind,k)=>c[kind].filter(t=>typeof(t.scores[s.id]||{})[k]==='number').length,f=v=>v===null?'—':v,tst=k=>'Average of '+cnt('tests',k)+' test(s)　测试平均',pb=k=>'Average of '+cnt('pbls',k)+' project(s)　项目平均';
+    const rows=[['Attendance 出勤',10,x.att,x.lessons?'Present '+x.present+' of '+x.lessons+' lessons'+(x.late?' (late '+x.late+')':'')+'　出勤 '+x.present+'/'+x.lessons+' 节':''],['Participation 参与',10,x.part,'Average of class records　课堂记录平均'],['Listening &amp; Speaking 听说',20,x.ls,tst('ls')],['Reading 认读',15,x.rd,tst('rd')],['Writing 书写',15,x.wr,tst('wr')],['PBL Process 过程',15,x.pr,pb('pr')],['PBL Outcome 成果',15,x.ou,pb('ou')]];
+    return '<section class="rep" data-s="'+s.id+'"><h3>Individual Student Report<br><span>学生个人报告　AY '+schoolYear()+'</span></h3>'+
+    '<table class="ri">'+[[['Student 姓名',s.name],['Class 班级',c.name]],[['School 学校',I.school],['Term 学期',I.term]],[['Teacher 教师',I.teacher]]].map(r=>'<tr>'+r.map(q=>'<th>'+q[0]+'</th><td dir="auto"'+(r.length===1?' colspan="3"':'')+'>'+esc(q[1]||'')+'</td>').join('')+'</tr>').join('')+'</table>'+
+    '<table class="rs"><thead><tr><th>Category 分项</th><th>Max 满分</th><th>Score 得分</th><th>Detail 说明</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+r[0]+'</td><td>'+r[1]+'</td><td><b>'+f(r[2])+'</b></td><td>'+(r[2]===null?'':r[3])+'</td></tr>').join('')+'<tr class="rt"><td>TOTAL 总分</td><td>100</td><td>'+(x.grade?x.total:'—')+'</td><td>GRADE 等级：'+(x.grade||'—')+'</td></tr></tbody></table>'+
+    '<h4>Teacher\'s Summary 学期评语 <button class="link noprint" data-auto'+(c.notes[s.id]===undefined?' hidden':'')+'>恢复自动评语</button></h4><div class="note" contenteditable="plaintext-only" spellcheck="false" dir="auto">'+esc(c.notes[s.id]===undefined?autoNote(s.name,x):c.notes[s.id])+'</div>'+
+    '<div class="sig"><span>Teacher Signature 教师签名</span><span>Date 日期</span></div></section>';};
+  p.innerHTML='<div class="head noprint"><button data-back>← 总成绩</button><h2>学生报告</h2>'+secret+'<span class="sp"></span><select data-who aria-label="选择学生"><option value="all">全班 '+c.students.length+' 人，每人一页</option>'+c.students.map((s,i)=>'<option value="'+s.id+'">'+(i+1)+'. '+esc(s.name)+'</option>').join('')+'</select><button class="primary" data-print>打印 / 存为 PDF</button></div>'+
+    '<div class="rub noprint" style="margin:0 0 14px">点评语可以直接改。学校、教师、学期在「总成绩」页填写。要存成 PDF，在打印窗口把打印机选成「另存为 PDF」。'+(part.length?'<br><span class="miss">有 '+part.length+' 人成绩未录齐，报告上暂不显示总分和等级：'+part.slice(0,6).map(s=>esc(s.name)).join('、')+(part.length>6?' 等':'')+'</span>':'')+'</div>'+list.map(sheet).join('');
+  p.querySelector('[data-back]').onclick=()=>{view='final';render();};p.querySelector('[data-print]').onclick=()=>print();
+  const w=p.querySelector('[data-who]');w.value=repSel;w.onchange=()=>{repSel=w.value;render();};
+  p.querySelectorAll('.rep').forEach(r=>{const id=r.dataset.s,s=c.students.find(q=>q.id===id),nt=r.querySelector('.note'),b=r.querySelector('[data-auto]'),auto=autoNote(s.name,scoreOf(c,id));
+    nt.oninput=()=>{const v=nt.innerText.trim();if(v&&v!==auto)c.notes[id]=v;else delete c.notes[id];b.hidden=c.notes[id]===undefined;touchLedger();};
+    nt.onblur=()=>{if(!nt.innerText.trim())nt.textContent=auto;};
+    b.onclick=()=>{delete c.notes[id];nt.textContent=auto;b.hidden=true;touchLedger();};});
+}
+function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name.replace(/[\\/:*?"<>|]/g,'-');document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);}
+
+/* ---- 备份 ---- */
+function backup(){data.dirty=[];data.lastBackup=ymd();save();download(new Blob([JSON.stringify({app:'starboard',v:3,savedAt:new Date().toISOString(),data})],{type:'application/json'}),'星星榜备份_'+ymd()+'.json');renderBar();toast('备份文件在「下载」文件夹里，建议再放一份到 U 盘或网盘',null,7000);}
+function restore(){const f=document.createElement('input');f.type='file';f.accept='.json,application/json';f.onchange=async()=>{let d;try{d=JSON.parse(await f.files[0].text());if(d.app!=='starboard'||!Array.isArray(d.data.classes)||!d.data.classes.every(c=>c.students&&c.lessons&&c.tests&&c.pbls))throw 0;}catch(e){return toast('这不是星星榜的备份文件');}
+  const go=()=>{if(data.classes.length)try{localStorage.setItem(KEY_PREV,JSON.stringify(data));}catch(e){}data=upgrade(d.data);data.active=Math.min(data.active||0,data.classes.length-1);data.dirty=data.dirty||[];view='board';sel={tests:null,pbls:null};save();document.querySelectorAll('.modal').forEach(m=>m.remove());render();toast('已恢复 '+data.classes.length+' 个班');};
+  data.classes.length?ask('用备份里的 '+d.data.classes.length+' 个班（'+d.savedAt.slice(0,10)+'）替换这台电脑上现有的 '+data.classes.length+' 个班？\n\n'+data.classes.map(c=>c.name).join('、')+' 现有的成绩会被换掉。',go,'替换',true):go();};f.click();}
+
+/* ---- 名单 ---- */
+function preview(ta,box){const r=parseNames(ta.value);box.innerHTML=r.names.length?'<div class="sm" style="margin-top:6px"><b style="color:var(--star)">识别到 '+r.names.length+' 人</b>'+(r.stripped?'　<span class="dim">学号已自动去掉</span>':'')+'</div><div class="names">'+r.names.map(n=>'<span dir="auto">'+esc(n)+'</span>').join('')+'</div>':'';return r.names;}
+function openSetup(){
+  const first=!data.classes.length;if(first){const a=$('#app');if(a)a.remove();if(pip)pip.close();}
+  document.querySelectorAll('.modal[data-setup]').forEach(x=>x.remove());
+  const m=modal('<h1>'+(first?'课堂星星榜':'新建班级')+'</h1><p class="dim">名单只贴一次，以后每天打开就能用。</p><label class="f">班级名称</label><input data-n placeholder="6A"><label class="f">学生名单：一行一个名字，可以从 Excel 直接复制</label><textarea placeholder="Khalifa Al Mansoori&#10;Fatima Al Zaabi&#10;Ahmed Al Nuaimi"></textarea><div data-pv></div><div class="row">'+(first?'':'<button data-c>取消</button>')+'<button class="primary" data-ok>保存，开始上课</button></div>'+(first?'<div class="row" style="justify-content:center;gap:18px"><button class="link" style="flex:none" data-r>从备份恢复</button><button class="link" style="flex:none" data-g>使用说明</button></div>':'')+'<div class="byline">Designed by Dr. Zhou Fang · v3.0</div>');
+  m.dataset.setup=1;if(first)m.style.background='var(--bg)';
+  const ta=m.querySelector('textarea'),pv=m.querySelector('[data-pv]');ta.oninput=()=>preview(ta,pv);
+  if(first){m.querySelector('[data-r]').onclick=restore;m.querySelector('[data-g]').onclick=guide;}else m.querySelector('[data-c]').onclick=m.close;
+  m.querySelector('[data-ok]').onclick=()=>{const n=m.querySelector('[data-n]').value.trim(),l=preview(ta,pv);if(!n)return toast('请填班级名称，比如 6A');if(!l.length)return toast('请贴上学生名单，一行一个名字');data.classes.push(newClass(n,l));data.active=data.classes.length-1;view='board';sel={tests:null,pbls:null};save();m.close();render();};
+}
+function openEdit(){
+  const c=cur();let list=c.students.map(s=>({id:s.id,name:s.name}));
+  const m=modal('<h1>改名单</h1><p class="dim">改拼写不影响星星和成绩。</p><label class="f">班级名称</label><input data-n value="'+esc(c.name)+'"><label class="f">学生</label><div class="elist"></div><label class="f">加学生：一行一个名字，加在最后</label><textarea style="height:74px"></textarea><div class="row"><button data-c>取消</button><button class="primary" data-ok>保存</button></div><div class="byline">Designed by Dr. Zhou Fang · v3.0</div>');
+  const box=m.querySelector('.elist'),draw=()=>{box.replaceChildren(...list.map((x,i)=>{const r=el('<div class="er"><i>'+(i+1)+'</i><input dir="auto"><button class="danger" title="移出名单">移出</button></div>');const q=r.querySelector('input');q.value=x.name;q.oninput=()=>x.name=q.value;r.querySelector('button').onclick=()=>{list.splice(i,1);draw();};return r;}));};draw();
+  m.querySelector('[data-c]').onclick=m.close;
+  m.querySelector('[data-ok]').onclick=()=>{
+    const add=parseNames(m.querySelector('textarea').value).names,keep=list.filter(x=>x.name.trim()),ids=new Set(keep.map(x=>x.id)),gone=c.students.filter(s=>!ids.has(s.id));
+    if(!keep.length&&!add.length)return toast('名单不能是空的');
+    const go=()=>{const by=Object.fromEntries(c.students.map(s=>[s.id,s]));c.name=m.querySelector('[data-n]').value.trim()||c.name;c.students=[...keep.map(x=>{by[x.id].name=x.name.trim();return by[x.id];}),...add.map(newStu)];save();m.close();render();if(add.length&&c.lessons.length)toast('新加的学生：之前的 '+c.lessons.length+' 节课按「未入班」处理，不计入成绩',null,7000);};
+    gone.length?ask('把 '+gone.map(s=>s.name).join('、')+' 移出名单？\n移出后，成绩和星星不再显示，也不能找回。',go,'移出',true):go();
+  };
+}
+function openReset(){
+  const c=cur(),m=modal('<h1>重置「'+esc(c.name)+'」</h1><button class="wide" data-a style="margin-top:12px">清空看板上的星星和警告<br><span class="dim sm">成绩册不动，等级也一起清零，可撤销</span></button><button class="wide" data-b style="margin-top:8px">开始新学期<br><span class="dim sm">名单保留，清空全部成绩。请先导出 Excel</span></button><button class="wide danger" data-d style="margin-top:8px">删除这个班<br><span class="sm">名单和成绩都删掉</span></button><button class="wide" data-c style="margin-top:8px">取消</button>');m.firstChild.style.maxWidth='460px';
+  const prev=()=>{try{localStorage.setItem(KEY_PREV,JSON.stringify(data));}catch(e){}};
+  m.querySelector('[data-c]').onclick=m.close;
+  m.querySelector('[data-a]').onclick=()=>{snap(c);clearBoard(c,false);save();m.close();render();toast('看板已清空',['撤销',undo]);};
+  m.querySelector('[data-b]').onclick=()=>ask('清空「'+c.name+'」这学期的全部成绩：'+c.lessons.length+' 节课、'+c.tests.length+' 次测试、'+c.pbls.length+' 次 PBL？\n\n请确认已经导出 Excel。',()=>{prev();c.lessons=[];c.tests=[];c.pbls=[];c.notes={};c.hist=[];clearBoard(c,false);c.info.term='';touchLedger();m.close();view='board';render();toast('新学期开始，名单已保留');},'清空成绩',true);
+  m.querySelector('[data-d]').onclick=()=>ask('删除「'+c.name+'」？名单、星星和全部成绩都会删掉，不能撤销。',()=>{prev();data.classes.splice(data.active,1);data.active=0;view='board';save();m.close();render();},'删除',true);
+}
+function guide(){
+  const m=modal('<h1>怎么用</h1><ol class="steps"><li><b>点名：点一下名字 = ✓ 出勤</b><br><span>左上角点一下是缺勤，再点是迟到。人基本到齐时，先点出缺勤的，再点「其余全部出勤」。</span></li><li><b>给星：点过名以后，再点名字 = ⭐</b><br><span>每满 10 颗升一级：LV1、LV2、LV3……右上角 ⚠ 是警告；有警告的学生，点名字先消一个警告。</span></li><li><b>放 PPT 时：点「⧉ 悬浮」</b><br><span>会弹出一个小窗，一直浮在 PPT 上面。不用时点「收起」，缩成一小条。星星榜的网页不要关。</span></li><li><b>下课：点「下课小结」，记入成绩册</b><br><span>参与分默认 7 分，你只改突出的几个。星星是奖励，几颗星算优秀由你定。</span></li><li><b>测试和 PBL：做一次，记一次</b><br><span>一学期一次也行，两次也行，自动取平均，空着的不扣分。</span></li><li><b>期末：打开「总成绩」</b><br><span>全班总成绩可以打印或导出 Excel；点「学生报告」，每个学生一页，评语自动写好，可以改。</span></li><li><b>成绩只存在这台电脑的这个浏览器里</b><br><span>换电脑或清理浏览器就没了。看到「⋯」上有红点，就点「备份到文件」。</span></li></ol><button class="primary wide">知道了</button>');
+  m.style.zIndex=30;m.querySelector('button').onclick=()=>{m.close();try{localStorage.setItem(KEY+'.guide','1');}catch(e){}};
+}
+
+const seen=localStorage.getItem(KEY+'.guide'),fresh=!localStorage.getItem(KEY)&&!!localStorage.getItem(KEY_OLD);
+if(load())render();else openSetup();
+if(!seen)guide();
+if(fresh&&data.classes.length)toast('已把旧版的 '+data.classes.length+' 个班带过来，旧版数据没有改动',null,7000);
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
