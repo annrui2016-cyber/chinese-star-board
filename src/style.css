@@ -108,6 +108,19 @@ th.lh{cursor:pointer}th.lh:hover{background:var(--soft)}
 .miss{font-size:12px;color:var(--late);font-weight:400}
 .empty{background:var(--card);border:1px dashed var(--line);border-radius:12px;padding:34px 24px;max-width:560px;line-height:1.8}
 .empty button{margin-top:14px}
+/* 测试 / PBL 打分：放大，占满宽度，表头不随滚动消失 */
+.page.sheet{padding-top:0}.sheet>:first-child{margin-top:14px}
+.sheet .tw{overflow:visible;max-width:none}.sheet table{font-size:18px}.sheet th{font-size:15px;padding:8px 10px}.sheet td{padding:7px 10px}
+.sheet td.n,.sheet th.n{max-width:none;width:36%}.sheet td.n{font-weight:600}.sheet td.n i{font-size:14px;width:34px;font-weight:400}
+.sheet td input.sc{width:min(150px,100%);font-size:20px;font-weight:600;padding:7px 4px;border-width:2px;scroll-margin:90px 0 70px}
+.sheet td input.sc:focus{outline:3px solid #1f5fa8;outline-offset:0;border-color:#1f5fa8;background:#eef5fd}
+.sheet tr:focus-within td{background:#eef5fd}.sheet td.tot{font-size:20px}
+.sheet .head{margin-bottom:8px}.keys{font-size:14px;color:#4a4a45;margin-bottom:8px}
+kbd{display:inline-block;font:inherit;font-weight:700;border:1px solid #b9b9b3;border-bottom-width:3px;border-radius:6px;background:#fff;padding:0 7px;line-height:1.5}
+#app.full .bar{display:none}#app.full .sheet{padding:0 28px 40px}
+#app.full .sheet table{font-size:23px}#app.full .sheet th{font-size:18px}#app.full .sheet td{padding:8px 12px}
+#app.full .sheet td input.sc{width:min(210px,100%);font-size:26px}#app.full .sheet td.tot{font-size:26px}#app.full .sheet td.n i{font-size:17px;width:44px}
+#app.full .keys{font-size:16px}
 .rub{margin-top:12px;font-size:13px;color:var(--dim);line-height:1.75;max-width:720px}
 .rub summary{cursor:pointer}
 .meta{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.meta label{font-size:12px;color:var(--dim)}.meta input{display:block;margin-top:2px;width:150px}

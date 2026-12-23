@@ -229,16 +229,26 @@ function pageAtt(p){
 }
 
 /* ---- 测试 / PBL 记录单 ---- */
+/* 全屏填分：藏起工具栏，字放大；浏览器不允许真全屏时，也会占满整个网页 */
+function setFull(on){
+  const a=$('#app');if(!a)return;a.classList.toggle('full',on);const b=$('[data-full]');if(b)b.textContent=on?'✕ 退出全屏 Esc':'⛶ 全屏填写';
+  if(on&&!document.fullscreenElement){const q=document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();if(q)q.catch(()=>{});}
+  if(!on&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+}
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&$('#app.full'))setFull(false);});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#app.full')&&!document.querySelector('.modal'))setFull(false);});
 function pageSheet(p,kind){
+  p.classList.add('sheet');
   const c=cur(),K=KINDS[kind],T=c[kind];let t=T.find(x=>x.id===sel[kind])||T[T.length-1];
   const add=()=>{const n={id:uid(),name:K.word+' '+(T.length+1),date:ymd(),scores:{}};T.push(n);sel[kind]=n.id;touchLedger();render();const f=$('.page input[data-name]');f.focus();f.select();};
   p.innerHTML='<div class="head"><h2>'+K.word+'记录单</h2><div class="chips">'+T.map(x=>'<button data-t="'+x.id+'" class="'+(x===t?'on':'')+'">'+esc(x.name)+'</button>').join('')+(T.length?'<button data-new>＋ 新'+K.word+'</button>':'')+'</div>'+secret+'</div>'+
   (!t?'<div class="empty"><b>一学期做几次，就记几次</b><br>一次也行，两次也行，最后取平均，空着的不计入、不扣分。<br><button class="primary" data-new>＋ 开始第一次'+K.word+'</button></div>':
-  '<div class="head"><input data-name value="'+esc(t.name)+'" style="width:230px;font-weight:600" aria-label="名称"><input type="date" data-date value="'+t.date+'" aria-label="日期"><span class="sm dim" data-cnt></span><span class="sp"></span><button class="danger" data-del>删除这次</button></div>'+
+  '<div class="head"><input data-name value="'+esc(t.name)+'" style="width:230px;font-weight:600" aria-label="名称"><input type="date" data-date value="'+t.date+'" aria-label="日期"><span class="sm dim" data-cnt></span><span class="sp"></span><button class="danger" data-del>删除这次</button><button class="primary" data-full>'+($('#app').classList.contains('full')?'✕ 退出全屏 Esc':'⛶ 全屏填写')+'</button></div><div class="keys">填好一格，用键盘的 <kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> 移动　<kbd>回车</kbd> 下一个学生　自动保存</div>'+
   '<div class="tw"><table><thead><tr><th class="n">学生</th>'+K.cols.map(x=>'<th>'+x.n+' '+x.en+'<br>满分 '+x.m+'</th>').join('')+'<th>合计<br>/'+K.full+'</th></tr></thead><tbody>'+c.students.map((s,i)=>'<tr data-s="'+s.id+'"><td class="n" dir="auto"><i>'+(i+1)+'</i>'+esc(s.name)+'</td>'+K.cols.map((x,j)=>{const v=(t.scores[s.id]||{})[x.k];return '<td><input class="sc" inputmode="decimal" autocomplete="off" data-r="'+i+'" data-c="'+j+'" value="'+(v===undefined?'':v)+'" aria-label="'+esc(s.name)+' '+x.n+'"></td>';}).join('')+'<td class="tot"></td></tr>').join('')+'</tbody></table></div>'+
-  '<div class="rub">按回车跳到下一个学生。可以从 Excel 复制一整列直接粘贴。没参加的学生留空，不计入平均。<details><summary>评分标准</summary>'+K.rub.join('<br>')+'</details></div>');
+  '<div class="rub">可以从 Excel 复制一整列直接粘贴。没参加的学生留空，不计入平均。<details><summary>评分标准</summary>'+K.rub.join('<br>')+'</details></div>');
   p.querySelectorAll('[data-new]').forEach(b=>b.onclick=add);p.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{sel[kind]=b.dataset.t;render();});
-  if(!t)return;
+  if(!t){setFull(false);return;}
+  p.querySelector('[data-full]').onclick=()=>{setFull(!$('#app').classList.contains('full'));const f=[...p.querySelectorAll('input.sc')].find(x=>!x.value)||at(0,0);if(f)f.focus();};
   p.querySelector('[data-name]').onchange=e=>{t.name=e.target.value.trim()||t.name;touchLedger();render();};
   p.querySelector('[data-date]').onchange=e=>{if(e.target.value){t.date=e.target.value;touchLedger();}};
   p.querySelector('[data-del]').onclick=()=>ask('删除「'+t.name+'」和全班这次的分数？',()=>{const i=T.indexOf(t);T.splice(i,1);sel[kind]=null;touchLedger();render();toast('已删除「'+t.name+'」',['恢复',()=>{T.splice(i,0,t);touchLedger();render();}],9000);},'删除',true);
@@ -247,7 +257,7 @@ function pageSheet(p,kind){
   const put=(inp,raw)=>{const x=K.cols[+inp.dataset.c],sid=c.students[+inp.dataset.r].id,s=String(raw).trim().replace(/[０-９．]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-0xFEE0)).replace(',','.');const ok=s===''||(/^\d+(\.\d+)?$/.test(s)&&+s<=x.m);inp.classList.toggle('bad',!ok);inp.title=ok?'':'请填 0–'+x.m;const o=t.scores[sid]=t.scores[sid]||{};if(ok&&s!=='')o[x.k]=+s;else delete o[x.k];if(!Object.keys(o).length)delete t.scores[sid];};
   p.querySelectorAll('input.sc').forEach(inp=>{
     inp.onfocus=()=>inp.select();inp.oninput=()=>{put(inp,inp.value);touchLedger();totals();};
-    inp.onkeydown=e=>{const d=e.key==='Enter'||e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0;if(d){e.preventDefault();const n=at(+inp.dataset.r+d,inp.dataset.c)||(d>0?at(0,+inp.dataset.c+1):null);if(n)n.focus();}};
+    inp.onkeydown=e=>{if(e.isComposing||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;const r=+inp.dataset.r,k=+inp.dataset.c,z=K.cols.length-1;let n;switch(e.key){case 'Enter':n=at(r+1,k)||at(0,k+1);break;case 'ArrowDown':n=at(r+1,k);break;case 'ArrowUp':n=at(r-1,k);break;case 'ArrowRight':n=at(r,k+1)||at(r+1,0);break;case 'ArrowLeft':n=at(r,k-1)||at(r-1,z);break;default:return;}e.preventDefault();if(n)n.focus();};
     inp.onpaste=e=>{const tx=e.clipboardData.getData('text').replace(/\r/g,'').replace(/\n$/,'');if(!/[\n\t]/.test(tx))return;e.preventDefault();tx.split('\n').forEach((ln,i)=>ln.split('\t').forEach((v,j)=>{const n=at(+inp.dataset.r+i,+inp.dataset.c+j);if(n){n.value=v.trim();put(n,v);}}));touchLedger();totals();};
   });totals();
 }
@@ -260,7 +270,7 @@ function pageFinal(p){
   '<p class="sm dim" style="margin-bottom:8px">已记 '+c.lessons.length+' 节课，'+c.tests.length+' 次测试，'+c.pbls.length+' 次 PBL。各项取平均，做几次算几次。</p>'+
   '<div class="tw"><table><thead><tr><th class="n">学生</th><th>出勤<br>/10</th><th>参与<br>/10</th><th>听说<br>/20</th><th>认读<br>/15</th><th>书写<br>/15</th><th>过程<br>/15</th><th>成果<br>/15</th><th>总分<br>/100</th><th>等级</th></tr></thead><tbody>'+c.students.map((s,i)=>'<tr><td class="n" dir="auto"><i>'+(i+1)+'</i>'+esc(s.name)+'</td>'+K.map(k=>'<td>'+f(sc[i][k])+'</td>').join('')+'<td class="tot">'+f(sc[i].total)+'</td><td>'+(sc[i].grade?'<b>'+sc[i].grade+'</b>':'<span class="miss" title="未录：'+sc[i].missing.join('、')+'">未录齐</span>')+'</td></tr>').join('')+'<tr class="mean"><td class="n">全班平均</td>'+[...K,'total'].map(k=>'<td>'+mean(k)+'</td>').join('')+'<td></td></tr></tbody></table></div><div class="rub noprint">「未录齐」：还有分项没有分数，现在的总分只是已录部分相加，所以先不给等级。学生确实没参加、要按 0 分算的，到记录单里填 0。等级按 MOE 16 档，仅供参考，上报以分数为准。</div>';
   p.querySelectorAll('[data-i]').forEach(i=>i.onchange=()=>{c.info[i.dataset.i]=i.value.trim();save();});
-  p.querySelector('[data-rep]').onclick=()=>{view='report';render();};p.querySelector('[data-print]').onclick=()=>print();p.querySelector('[data-x]').onclick=()=>{download(makeXlsx(gradebookSheets(c)),c.name+'_总成绩_'+ymd()+'.xlsx');toast('已导出：总成绩、出勤参与、测试、PBL 共 4 张表');};
+  p.querySelector('[data-rep]').onclick=()=>{view='report';render();};p.querySelector('[data-print]').onclick=()=>print();p.querySelector('[data-x]').onclick=()=>{download(makeXlsx(gradebookSheets(c)),c.name+'_总成绩_'+ymd()+'.xlsx');toast('已导出到 Excel：总成绩、出勤参与、课堂表现、测试、PBL');};
 }
 /* ---- 学生报告：每人一页 A4，给家长看，不放工具署名 ---- */
 let repSel='all';
