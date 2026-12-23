@@ -3,7 +3,8 @@ const KEY='starboard.main3', KEY_OLD='starboard.v2', KEY_PREV='starboard.main3.p
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const ymd=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const md=s=>{const p=String(s||'').split('-');return p.length===3?(+p[1])+'月'+(+p[2])+'日':'';};
-const newStu=name=>({id:uid(),name,star:0,bank:0,warn:0,att:-1});   // att：-1 未点名 0 出勤 1 缺勤 2 迟到
+const newStu=name=>({id:uid(),name,star:0,bank:0,warn:0,att:-1});   // att：-1 未点名 0 出勤 1 缺勤 2 迟到 3 请假
+const away=a=>a===1||a===3;                                        // 人不在教室
 const newClass=(name,names)=>({id:uid(),name,students:names.map(newStu),hist:[],giftMode:false,giftIcon:'',since:'',on:0,draft:{},lessons:[],tests:[],pbls:[],info:{school:'',teacher:'',term:''}});
 
 // 三类记录单：做几次算几次，空白不计入（与《课堂记录与成绩跟踪表》同一套规则）
@@ -20,7 +21,8 @@ const gradeOf=t=>{for(const [m,g] of GRADES) if(t>=m) return g;return 'F';};
 
 // 一个学生的七个分项 + 总分。没有数据的分项是 null，不当成 0 分糊过去
 function scoreOf(c,sid){
-  const recs=c.lessons.map(l=>l.rec[sid]).filter(Boolean);           // 转入前的课没有记录，自然不计
+  const all=c.lessons.map(l=>l.rec[sid]).filter(Boolean);            // 转入前的课没有记录，自然不计
+  const recs=all.filter(r=>r.a!==3);                                 // 请假的课整节不计入，不扣分
   const present=recs.filter(r=>r.a!==1);                             // 迟到算出勤
   const out={
     att:recs.length?r1(present.length/recs.length*10):null,
@@ -34,7 +36,7 @@ function scoreOf(c,sid){
   out.total=has.length?r1(has.reduce((s,k)=>s+out[k],0)):null;
   const nm={att:'出勤',part:'参与',ls:'听说',rd:'认读',wr:'书写',pr:'PBL过程',ou:'PBL成果'};
   out.missing=parts.filter(k=>out[k]===null&&!(k==='part'&&recs.length)).map(k=>nm[k]);
-  out.lessons=recs.length;out.present=present.length;out.late=recs.filter(r=>r.a===2).length;
+  out.lessons=recs.length;out.present=present.length;out.late=recs.filter(r=>r.a===2).length;out.leave=all.length-recs.length;
   out.grade=out.missing.length?'':gradeOf(out.total);
   return out;
 }
@@ -135,7 +137,7 @@ function gradebookSheets(c){
   const rows=[[{v:'期末总成绩 Final Summary',s:2}],[{v:line,s:2}],
     [H('No.'),H('学生姓名 Student'),H('出勤与参与 (20)'),H(''),H('语言能力 Language (50)'),H(''),H(''),H('PBL 项目 (30)'),H(''),H('总分 Total (100)'),H('等级 Grade'),H('备注')],
     [H(''),H(''),H('出勤(10)'),H('参与(10)'),H('听说(20)'),H('认读(15)'),H('书写(15)'),H('过程(15)'),H('成果(15)'),H(''),H(''),H('')]];
-  c.students.forEach((s,j)=>rows.push([j+1,N(s.name),...K.map(k=>sc[j][k]),{v:sc[j].total,s:4},{v:sc[j].grade,s:4},sc[j].missing.length?'未录：'+sc[j].missing.join('、'):'']));
+  c.students.forEach((s,j)=>rows.push([j+1,N(s.name),...K.map(k=>sc[j][k]),{v:sc[j].total,s:4},{v:sc[j].grade,s:4},[sc[j].leave?'请假 '+sc[j].leave+' 节，不计入出勤':'',sc[j].missing.length?'未录：'+sc[j].missing.join('、'):''].filter(Boolean).join('；')]));
   const mean=k=>{const a=sc.map(x=>x[k]).filter(x=>x!==null);return a.length?r1(avg(a)):null;};
   rows.push([H(''),H('全班平均 Average'),...K.map(k=>H(mean(k))),H(mean('total')),H(''),H('')]);
   const out=[{name:'期末总成绩',rows,widths:[6,30,10,10,10,10,10,10,10,12,10,30],merges:['A1:L1','A2:L2','A3:A4','B3:B4','C3:D3','E3:G3','H3:I3','J3:J4','K3:K4','L3:L4'],freeze:[4,2]}];
@@ -151,6 +153,7 @@ const sortedLessons=c=>c.lessons.map((l,i)=>[l,i]).sort((a,b)=>a[0].date<b[0].da
 function cellText(r,words){
   if(!r) return words?'未入班':'—';
   if(r.a===1) return words?'缺勤':'🚫';
+  if(r.a===3) return words?'请假':'📝';
   const p=r.p===10?(words?'优秀10':'⭐'):r.p===3?(words?'不佳3':'⚠'):(words?'7':'·');
   return (r.a===2?(words?'迟到 ':'⏰'):'')+(r.a===2&&!words&&r.p===7?'':p);
 }
