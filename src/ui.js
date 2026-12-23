@@ -29,7 +29,7 @@ function closeMenu(){document.querySelectorAll('.menu').forEach(m=>m.remove());d
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeMenu();closeWhy(document);}});
 
 /* ---- 看板动作 ---- */
-function snap(c,lesson){const o={st:{},gm:c.giftMode,gi:c.giftIcon,since:c.since,on:c.on||0,draft:c.draft};c.students.forEach(s=>o.st[s.id]=[s.star,s.bank,s.warn,s.att,s.why||[]]);if(lesson)o.lesson=lesson;c.hist.push(o);if(c.hist.length>80)c.hist.shift();}
+function snap(c,lesson){const o={st:{},gm:c.giftMode,gi:c.giftIcon,since:c.since,on:c.on||0,draft:c.draft};c.students.forEach(s=>o.st[s.id]=[s.star,s.bank,s.warn,s.att,s.why||[],s.wt||[]]);if(lesson)o.lesson=lesson;c.hist.push(o);if(c.hist.length>80)c.hist.shift();}
 /* ---- 上课状态：没上课 → 上课中 → 下课。忘了按「开始上课」，直接点名字也会开始 ---- */
 const clock=t=>t>1?new Date(t).getHours()+':'+String(new Date(t).getMinutes()).padStart(2,'0'):'';
 function startLesson(){
@@ -54,30 +54,42 @@ function act(id,type){
   if(!hasMarks(c)) c.since=ymd();
   const was=c.on; snap(c); if(!was)c.on=Date.now(); let fx='';
   if(type==='att') s.att={'-1':1,0:1,1:2,2:3,3:0}[s.att];
-  else if(type==='warn'){ if(s.att<0)s.att=0; s.warn=Math.min(3,s.warn+1); }
+  else if(type==='warn'){ if(s.att<0)s.att=0; const a=warnsOf(s.why,s.wt,s.warn); if(s.warn<3){ s.warn++; a.push({h:clock(Date.now()),k:[]}); } setWarns(s,a); }
   else if(s.att<0) s.att=0;                                 // 第一下 = 点名到了，之后才是给星
-  else if(s.warn>0){ s.warn--; if(!s.warn)s.why=(s.why||[]).filter(k=>k[0]!=='w'); }
+  else if(s.warn>0){ const a=warnsOf(s.why,s.wt,s.warn); a.pop(); s.warn--; setWarns(s,a); }
   else { s.star++; fx=totOf(s)%10===0?'level':s.star%5===0?'five':'one'; }
   lastMark={id,t:s.warn&&!fx?'w':'s'}; lastHit={id}; lastText=s.name.split(/\s+/)[0]+' '+(fx==='level'?'升到 LV'+lvOf(s)+'！':tallyOf(s)||'✓ 出勤');
   save(); was?renderBoards():render(); lastHit=null;
   if(fx){if(view==='board')effect(document,s,fx);if(pip&&!pill)effect(pip.document,s,fx);}
 }
-/* ---- 原因：给了星或警告以后，点卡片右下角 ▾ 选一个，也可以不选 ---- */
+/* ---- 原因：可选可不选。奖励点右下角 ▼ 才出现；警告一点就在卡片旁弹出，不理它 3 秒后自己收起 ---- */
 let lastMark=null;
-function whyMenu(doc,anchor,id,t){
-  closeWhy(doc);const c=cur(),s=c.students.find(x=>x.id===id);if(!s)return;
+function setWarns(s,a){s.wt=a;s.why=[...(s.why||[]).filter(k=>k[0]!=='w'),...new Set(a.flatMap(e=>e.k))];}
+function askWarn(doc,id){const y=doc.querySelector('.stu[data-id="'+id+'"] .cb.y');if(y)whyMenu(doc,y,id,'w',{auto:true});}
+// o.e 第几次警告（默认最近一次）；o.auto 自动收起；o.done 选完以后做什么（下课补选用）；o.rec 成绩册里已经记下的那节课
+function whyMenu(doc,anchor,id,t,o={}){
+  closeWhy(doc);const c=cur(),s=o.rec||c.students.find(x=>x.id===id);if(!s)return;
   t=t||(s.star&&s.warn?(lastMark&&lastMark.id===id?lastMark.t:'w'):s.warn?'w':'s');
-  const has=s.why||[],m=el('<div class="why '+t+'"><div class="wt"><b dir="auto"></b>'+(s.star&&s.warn?'<button data-t="s">⭐ 奖励</button><button data-t="w">⚠ 警告</button>':'<span>'+(t==='s'?'⭐ 奖励原因 Reward':'⚠ 警告原因 Warning')+'</span>')+'</div><div class="wl">'+WHY[t].map(x=>'<button data-k="'+x[0]+'"'+(has.includes(x[0])?' class="on"':'')+'>'+x[1]+'<small>'+x[2]+'</small></button>').join('')+'</div></div>',doc);
+  const W=warnsOf(s.why,s.wt,s.warn),ei=o.e===undefined?W.length-1:o.e,has=t==='w'?W[ei].k:(s.why||[]).filter(k=>k[0]==='s');
+  const m=el('<div class="why '+t+'"><div class="wt"><b dir="auto"></b>'+(s.star&&s.warn&&!o.done?'<button data-t="s">⭐ 奖励</button><button data-t="w">⚠ 警告</button>':'<span>'+(t==='s'?'⭐ 奖励原因 Reward':'⚠ 警告原因 Warning')+'</span>')+'<button data-close aria-label="关闭，不选原因">✕</button></div>'+
+    (t==='w'&&(W.length>1||W[ei].h)?'<div class="we">'+(W.length>1&&!o.done?W.map((e,i)=>'<button data-e="'+i+'"'+(i===ei?' class="on"':'')+'>第'+(i+1)+'次 '+e.h+'</button>').join(''):'<span>'+(W.length>1?'第'+(ei+1)+'次 ':'')+W[ei].h+'</span>')+'<small>可以不选</small></div>':'')+
+    '<div class="wl">'+WHY[t].map(x=>'<button data-k="'+x[0]+'"'+(has.includes(x[0])?' class="on"':'')+'>'+x[1]+'<small>'+x[2]+'</small></button>').join('')+'</div></div>',doc);
   m.querySelector('b').textContent=s.name.split(/\s+/)[0];doc.body.appendChild(m);
   const w=doc.documentElement.clientWidth,h=doc.documentElement.clientHeight,r=anchor.getBoundingClientRect(),up=r.bottom+m.offsetHeight+6>h;
   m.style.left=Math.max(5,Math.min(r.right-m.offsetWidth,w-m.offsetWidth-5))+'px';m.style.top=Math.max(5,up?Math.min(r.top-m.offsetHeight-4,h-m.offsetHeight-5):r.bottom+4)+'px';
+  m.querySelector('[data-close]').onclick=()=>closeWhy(doc);
   m.querySelectorAll('[data-t]').forEach(b=>{b.classList.toggle('on',b.dataset.t===t);b.onclick=()=>whyMenu(doc,anchor,id,b.dataset.t);});
+  m.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>whyMenu(doc,anchor,id,'w',{e:+b.dataset.e}));
   m.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{
-    const k=b.dataset.k,x=WHY[t].find(q=>q[0]===k),on=!has.includes(k);s.why=on?[...has,k]:has.filter(q=>q!==k);save();closeWhy(doc);
-    lastText=s.name.split(/\s+/)[0]+' '+(t==='s'?'⭐ ':'⚠ ')+(on?x[1]:'已取消原因');renderBoards();
+    const k=b.dataset.k,x=WHY[t].find(q=>q[0]===k),on=!has.includes(k),now=t==='w'?(on?[k]:[]):on?[...has,k]:has.filter(q=>q!==k);   // 警告原因单选，再点一次取消
+    if(t==='w')setWarns(s,W.map((e,i)=>i===ei?{h:e.h,k:now}:e));else s.why=[...now,...(s.why||[]).filter(q=>q[0]==='w')];
+    closeWhy(doc);if(o.rec)return o.done();
+    save();lastText=s.name.split(/\s+/)[0]+' '+(t==='s'?'⭐ ':'⚠ ')+(on?x[1]:'已取消原因');renderBoards();if(o.done)o.done();
     if(on&&t==='s')[view==='board'&&document,pip&&!pill&&pip.document].forEach(d=>{const e=d&&d.querySelector('.stu[data-id="'+id+'"]');if(!e)return;const q=e.getBoundingClientRect(),f=el('<div class="fx five said">'+x[1]+' <small>'+x[2]+'</small></div>',d);d.body.appendChild(f);f.style.left=Math.max(f.offsetWidth/2+5,Math.min(q.left+q.width/2,d.documentElement.clientWidth-f.offsetWidth/2-5))+'px';f.style.top=q.top+q.height/2+'px';setTimeout(()=>f.remove(),1900);});
   });
-  const out=e=>{if(!m.contains(e.target))closeWhy(doc);};m.off=()=>doc.removeEventListener('pointerdown',out,true);setTimeout(()=>m.isConnected&&doc.addEventListener('pointerdown',out,true),0);
+  let tm;const later=()=>{clearTimeout(tm);tm=setTimeout(()=>closeWhy(doc),3000);};
+  if(o.auto){later();m.onpointerenter=()=>clearTimeout(tm);m.onpointerleave=later;}
+  const out=e=>{if(!m.contains(e.target))closeWhy(doc);};m.off=()=>{clearTimeout(tm);doc.removeEventListener('pointerdown',out,true);};setTimeout(()=>m.isConnected&&doc.addEventListener('pointerdown',out,true),0);
 }
 function closeWhy(doc){doc.querySelectorAll('.why').forEach(m=>{m.off&&m.off();m.remove();});}
 function allHere(){const c=cur();if(!c.students.some(s=>s.att<0))return;if(!hasMarks(c))c.since=ymd();const was=c.on;snap(c);if(!was)c.on=Date.now();c.students.forEach(s=>{if(s.att<0)s.att=0;});lastText='其余都到了';save();was?renderBoards():render();}
@@ -100,7 +112,7 @@ function effect(doc,s,kind){
 function undo(){
   const c=cur(),o=c.hist[c.hist.length-1];
   if(!o) return toast('没有可撤销的操作');
-  const go=()=>{c.hist.pop();c.students.forEach(s=>{const v=o.st[s.id];if(v){[s.star,s.bank,s.warn,s.att]=v;s.why=v[4]||[];}});c.giftMode=o.gm;c.giftIcon=o.gi;c.since=o.since;c.on=o.on===undefined?(hasMarks(c)?1:0):o.on;c.draft=o.draft||{};
+  const go=()=>{c.hist.pop();c.students.forEach(s=>{const v=o.st[s.id];if(v){[s.star,s.bank,s.warn,s.att]=v;s.why=v[4]||[];s.wt=v[5]||[];}});c.giftMode=o.gm;c.giftIcon=o.gi;c.since=o.since;c.on=o.on===undefined?(hasMarks(c)?1:0):o.on;c.draft=o.draft||{};
     if(o.lesson){c.lessons=c.lessons.filter(l=>l.id!==o.lesson);touchLedger();} lastText='已撤销';save();render();};
   const l=o.lesson&&c.lessons.find(x=>x.id===o.lesson);
   if(l){window.focus();ask('上一步是把 '+md(l.date)+' 这节课记入成绩册。\n撤销后，这节课会从成绩册里拿掉，星星回到看板上。',go,'撤销记入');} else go();
@@ -136,7 +148,7 @@ function cards(doc,grid,small){
     const a=e.querySelector('.a');a.textContent={0:'✓',2:'⏰',3:'📝'}[s.att]||'🚫';a.title=['还没点名，点一下记缺勤','已出勤，点一下改为缺勤','缺勤，点一下改为迟到','迟到，点一下改为请假','请假，点一下改为出勤'][s.att+1];
     if((s.star||s.warn)&&!away(s.att)){const y=el('<button class="cb y" title="选原因（可不选）" aria-label="选原因">▼</button>',doc);if((s.why||[]).length){y.classList.add('has');e.title+='\n'+['s','w'].map(t=>whyText(s.why,t)).filter(Boolean).join('；');}if(lastMark&&lastMark.id===s.id)y.classList.add('now');y.onclick=v=>{v.stopPropagation();whyMenu(doc,y,s.id);};e.appendChild(y);}
     e.onclick=()=>act(s.id,'star');e.onkeydown=v=>{if(v.target===e&&(v.key==='Enter'||v.key===' ')){v.preventDefault();act(s.id,'star');}};
-    a.onclick=v=>{v.stopPropagation();act(s.id,'att');};e.querySelector('.w').onclick=v=>{v.stopPropagation();act(s.id,'warn');};
+    a.onclick=v=>{v.stopPropagation();act(s.id,'att');};e.querySelector('.w').onclick=v=>{v.stopPropagation();act(s.id,'warn');askWarn(doc,s.id);};
     return e;}));
 }
 function renderBoards(){if(view==='board'&&$('#grid')){renderRoll();cards(document,$('#grid'),false);}renderFloat();}
@@ -192,6 +204,7 @@ function renderBar(){
   const m=b.querySelector('[data-more]');m.onclick=()=>menu(m,[...(live?[{t:'成绩册（有成绩，请不要投影）'},...VIEWS.slice(1).map(v=>[v[1]+' '+v[2],()=>goView(v[0])]),'-']:[]),['改名单 / 班名',openEdit],'-',['备份到文件'+(needBackup()?'（有新成绩未备份）':''),backup],['从备份恢复…',restore],'-',['重置…',openReset],['使用说明',guide],['🔒 数据安全 Data Privacy',safety]]);
 }
 function render(){
+  closeWhy(document);
   if(!data.classes.length)return openSetup();
   if(!$('#app'))document.body.prepend(el('<div id="app"><div class="bar" id="bar"></div><div id="main" style="display:contents"></div></div>'));
   renderBar();const m=$('#main');
@@ -204,6 +217,7 @@ const secret='<span class="dim sm noprint">这一页有成绩，请不要投影<
 
 /* ---- 下课小结：星星是激励，参与分由老师定 ---- */
 function finish(){
+  closeWhy(document);
   const un=cur().students.filter(s=>s.att<0);
   if(un.length){
     const m=modal('<h1>还有 '+un.length+' 人没点名</h1><p style="margin:8px 0 14px;line-height:1.7" dir="auto">'+un.slice(0,12).map(s=>esc(s.name)).join('、')+(un.length>12?' 等':'')+'</p><button class="primary wide" data-v="0">都到了，算出勤</button><button class="wide" data-v="1" style="margin-top:8px">都没来，算缺勤</button><button class="wide" data-b style="margin-top:8px">回去点名</button>');m.firstChild.style.maxWidth='460px';
@@ -249,12 +263,13 @@ function starNight(list,vals,next){
   const b=m.querySelector('[data-go]'),tm=setTimeout(()=>b.classList.add('ready'),still?0:8000);
   b.onclick=()=>{done=true;clearTimeout(tm);m.remove();out();next();};
 }
+const wyOf=s=>(whyText(s.why,'s')?'<i class="s">'+whyText(s.why,'s')+'</i>':'')+warnsOf(s.why,s.wt,s.warn).map((e,i)=>'<button class="wf'+(e.k.length?'':' no')+'" data-we="'+i+'" title="点一下选原因">⚠ '+(e.h?e.h+' ':'')+(e.k.length?whyText(e.k,'w'):'补选原因')+' ▾</button>').join('');
 function summary(){
   const c=cur(),here=c.students.filter(s=>!away(s.att)),mark=here.filter(s=>s.star||s.warn).sort((a,b)=>b.star-a.star||a.warn-b.warn),others=here.filter(s=>!s.star&&!s.warn),abs=c.students.filter(s=>s.att===1),late=c.students.filter(s=>s.att===2),leave=c.students.filter(s=>s.att===3);
   const date=hasMarks(c)&&c.since?c.since:ymd(),P=s=>c.draft[s.id]||7;
-  const row=s=>'<div class="pr" data-s="'+s.id+'"><span class="pn" dir="auto">'+esc(s.name)+'</span><span class="sm">'+(s.star?'⭐×'+s.star:'')+(s.warn?' ⚠×'+s.warn:'')+'</span>'+((s.why||[]).length?'<span class="wy">'+[whyText(s.why,'s'),whyText(s.why,'w')].map((x,i)=>x?'<i class="'+'sw'[i]+'">'+x+'</i>':'').join('')+'</span>':'')+'<span class="seg">'+[[10,'优秀 10'],[7,'正常 7'],[3,'不佳 3']].map(x=>'<button data-p="'+x[0]+'" class="x'+x[0]+(P(s)===x[0]?' on':'')+'">'+x[1]+'</button>').join('')+'</span></div>';
+  const row=s=>'<div class="pr" data-s="'+s.id+'"><span class="pn" dir="auto">'+esc(s.name)+'</span><span class="sm">'+(s.star?'⭐×'+s.star:'')+(s.warn?' ⚠×'+s.warn:'')+'</span>'+'<span class="wy">'+wyOf(s)+'</span>'+'<span class="seg">'+[[10,'优秀 10'],[7,'正常 7'],[3,'不佳 3']].map(x=>'<button data-p="'+x[0]+'" class="x'+x[0]+(P(s)===x[0]?' on':'')+'">'+x[1]+'</button>').join('')+'</span></div>';
   const m=modal('<h1>下课小结 · '+esc(c.name)+'</h1><p class="dim">“效率 + 准确”，为教学和评估护航</p>'+
-    '<div class="box"><h3>参与分：默认都是 7 分，只改突出的</h3><div class="plist">'+(mark.length?mark.map(row).join(''):'<div class="dim sm">本节课没有人得星或被警告。</div>')+
+    '<div class="box"><h3>参与分：默认都是 7 分，只改突出的</h3><div class="sm nowhy" data-nw></div><div class="plist">'+(mark.length?mark.map(row).join(''):'<div class="dim sm">本节课没有人得星或被警告。</div>')+
     (others.length?'<details style="margin-top:8px"><summary>其他 '+others.length+' 人，都按正常 7 分</summary>'+others.map(row).join('')+'</details>':'')+'</div></div>'+
     '<div class="box"><h3>出勤</h3><div class="sm" style="line-height:1.7">'+(abs.length||late.length||leave.length?(abs.length?'🚫 缺勤：'+abs.map(s=>esc(s.name)).join('、')+'<br>':'')+(late.length?'⏰ 迟到：'+late.map(s=>esc(s.name)).join('、')+'（算出勤）<br>':'')+(leave.length?'📝 请假：'+leave.map(s=>esc(s.name)).join('、')+'（不计入，不扣分）':''):'全勤')+'</div></div>'+
     '<div class="row" style="align-items:center"><span class="sm">上课日期</span><input type="date" value="'+date+'" max="'+ymd()+'"><span class="sm miss" data-dupe></span></div>'+
@@ -262,10 +277,12 @@ function summary(){
     '<div class="row" style="justify-content:center;gap:18px"><button class="link" style="flex:none" data-back>继续上课</button><button class="link" style="flex:none" data-wipe>不记成绩，只清空</button></div>');
   const di=m.querySelector('input[type=date]'),dupe=()=>{const n=c.lessons.filter(l=>l.date===di.value).length;m.querySelector('[data-dupe]').textContent=n?'这一天已记过 '+n+' 节，会再加一节':'';};di.onchange=dupe;dupe();
   m.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{const r=b.closest('.pr');c.draft[r.dataset.s]=+b.dataset.p;save();r.querySelectorAll('[data-p]').forEach(x=>x.classList.toggle('on',x===b));});
+  const fill=()=>{const n=here.reduce((q,s)=>q+warnsOf(s.why,s.wt,s.warn).filter(e=>!e.k.length).length,0),z=m.querySelector('[data-nw]');z.hidden=!n;z.textContent='⚠ 有 '+n+' 次警告还没有原因，可以现在补选，也可以不选';
+    m.querySelectorAll('.pr').forEach(r=>{const s=c.students.find(x=>x.id===r.dataset.s);r.querySelector('.wy').innerHTML=wyOf(s);r.querySelectorAll('[data-we]').forEach(b=>b.onclick=()=>whyMenu(document,b,s.id,'w',{e:+b.dataset.we,done:fill}));});};fill();
   const rec=keep=>{
     if(!di.value)return toast('请先选上课日期');
     const id=uid(),r={};snap(c,id);
-    c.students.forEach(s=>r[s.id]=away(s.att)?{a:s.att}:{a:s.att,p:P(s),s:s.star,w:s.warn,...((s.why||[]).length?{why:s.why}:{})});
+    c.students.forEach(s=>r[s.id]=away(s.att)?{a:s.att}:{a:s.att,p:P(s),s:s.star,w:s.warn,...((s.why||[]).length?{why:s.why}:{}),...(s.warn?{wt:warnsOf(s.why,s.wt,s.warn)}:{})});
     c.lessons.push({id,date:di.value,rec:r});clearBoard(c,keep);if(keep)c.giftMode=true;touchLedger();m.close();lastText='';setFull(false);render();
     needBackup()?toast('已记入成绩册。有几天的成绩还没备份',['现在备份',backup],9000):toast('下课了。已记入成绩册：'+md(di.value)+'，共 '+c.lessons.length+' 节');
   };
@@ -277,7 +294,7 @@ function summary(){
 function wipe(m){
   const c=cur();ask('这节课不进成绩册，直接清空这节课的星星、警告和考勤？'+(c.giftMode?'\n以前攒的星星会保留。':''),()=>{snap(c);clearBoard(c,c.giftMode,true);save();if(m)m.close();setFull(false);render();toast('下课了。这节课没有记入成绩册');},'清空');
 }
-function clearBoard(c,keep,drop){c.students.forEach(s=>{if(keep){if(!drop)s.bank+=s.star;}else s.bank=0;s.star=0;s.warn=0;s.att=-1;s.why=[];});if(!keep){c.giftMode=false;c.giftIcon='';}c.draft={};c.since='';c.on=0;}
+function clearBoard(c,keep,drop){c.students.forEach(s=>{if(keep){if(!drop)s.bank+=s.star;}else s.bank=0;s.star=0;s.warn=0;s.att=-1;s.why=[];s.wt=[];});if(!keep){c.giftMode=false;c.giftIcon='';}c.draft={};c.since='';c.on=0;}
 
 /* ---- 出勤参与 ---- */
 function pageAtt(p){
@@ -287,7 +304,7 @@ function pageAtt(p){
   p.querySelectorAll('td.cell').forEach(td=>td.onclick=()=>{
     const l=c.lessons.find(x=>x.id===td.dataset.l),id=td.dataset.s,r=l.rec[id]||{},set=v=>()=>{if(v)l.rec[id]={...r,...v};else delete l.rec[id];const q=l.rec[id];if(q&&!away(q.a)&&!q.p)q.p=7;const pg=$('.page'),t=$('.tw'),pos=[pg.scrollTop,t.scrollLeft];touchLedger();render();$('.page').scrollTop=pos[0];$('.tw').scrollLeft=pos[1];};
     const a=away(r.a)?0:(r.a||0),tk=v=>v?'✓ ':'　 ';
-    menu(td,[{t:c.students.find(s=>s.id===id).name+' · '+md(l.date)},...['s','w'].map(t=>[t,whyText(r.why,t)]).filter(x=>x[1]).map(x=>({t:(x[0]==='s'?'⭐ ':'⚠ ')+x[1]})),[tk(!away(r.a)&&r.p===10)+'⭐ 优秀 10',set({a,p:10})],[tk(!away(r.a)&&r.p===7)+'· 正常 7',set({a,p:7})],[tk(!away(r.a)&&r.p===3)+'⚠ 不佳 3',set({a,p:3})],'-',[tk(r.a===0)+'出勤',set({a:0})],[tk(r.a===2)+'⏰ 迟到',set({a:2})],[tk(r.a===1)+'🚫 缺勤',set({a:1})],[tk(r.a===3)+'📝 请假，不扣分',set({a:3})],[tk(!l.rec[id])+'— 未入班，不计',set(null)]]);
+    menu(td,[{t:c.students.find(s=>s.id===id).name+' · '+md(l.date)},...(whyText(r.why,'s')?[{t:'⭐ '+whyText(r.why,'s')}]:[]),...(r.wt?r.wt.map((e,i)=>['⚠ '+(e.h?e.h+' ':'')+(e.k.length?whyText(e.k,'w'):'补选原因')+' ▾',()=>{const g={name:c.students.find(s=>s.id===id).name,star:0,warn:r.wt.length,why:r.why,wt:r.wt};whyMenu(document,td,id,'w',{e:i,rec:g,done:()=>set({why:g.why,wt:g.wt})()});},'danger']):whyText(r.why,'w')?[{t:'⚠ '+whyText(r.why,'w')}]:[]),[tk(!away(r.a)&&r.p===10)+'⭐ 优秀 10',set({a,p:10})],[tk(!away(r.a)&&r.p===7)+'· 正常 7',set({a,p:7})],[tk(!away(r.a)&&r.p===3)+'⚠ 不佳 3',set({a,p:3})],'-',[tk(r.a===0)+'出勤',set({a:0})],[tk(r.a===2)+'⏰ 迟到',set({a:2})],[tk(r.a===1)+'🚫 缺勤',set({a:1})],[tk(r.a===3)+'📝 请假，不扣分',set({a:3})],[tk(!l.rec[id])+'— 未入班，不计',set(null)]]);
   });
   p.querySelectorAll('th.lh').forEach(th=>th.onclick=()=>{const l=c.lessons.find(x=>x.id===th.dataset.l);const m=modal('<h1>'+md(l.date)+' 这节课</h1><label class="f">上课日期</label><input type="date" value="'+l.date+'" max="'+ymd()+'"><div class="row"><button class="danger" data-d>删除这节课</button><button data-n>取消</button><button class="primary" data-y>保存</button></div>');m.firstChild.style.maxWidth='440px';m.querySelector('[data-n]').onclick=m.close;m.querySelector('[data-y]').onclick=()=>{const v=m.querySelector('input').value;if(v){l.date=v;touchLedger();}m.close();render();};m.querySelector('[data-d]').onclick=()=>ask('删除 '+md(l.date)+' 这节课全班的出勤和参与记录？',()=>{const i=c.lessons.indexOf(l);c.lessons.splice(i,1);touchLedger();m.close();render();toast('已删除 '+md(l.date)+' 这节课',['恢复',()=>{c.lessons.splice(i,0,l);touchLedger();render();}],9000);},'删除',true);});
 }
@@ -403,7 +420,7 @@ function safety(){
   m.style.zIndex=30;m.querySelector('[data-x]').onclick=m.close;
 }
 function guide(){
-  const m=modal('<div class="hello"><h1>⭐ 欢迎使用「星课堂」全新升级版</h1><p>课堂奖励与成绩一体化工具：点名、奖励、测试、PBL、期末总成绩，一个网页全部搞定。'+(returning?'<br><b>就是您用过的星星榜，现在更强了。原来的班级和星星都在。</b>':'')+'</p></div><h2 class="gh">1 分钟看懂怎么用</h2><ol class="steps"><li><b>上课：点「▶ 开始上课」</b><br><span>顶上会一直显示「● 上课中」。忘了按也没关系，直接点名字，就自动开始。</span></li><li><b>点名：点一下名字 = ✓ 出勤</b><br><span>左上角：缺勤 → 迟到 → 请假（有假条才算，不扣分）。其他人点「其余全部出勤」。</span></li><li><b>给星：点过名以后，再点名字 = ⭐</b><br><span>卡片上是今天的星，每满 10 颗升一级。右上角 ⚠ 是警告，右下角 ▼ 选原因，可以不选。</span></li><li><b>投影：点「⛶ 全屏」；放 PPT：点「⧉ 悬浮」</b><br><span>悬浮小窗一直浮在 PPT 上面，不用时点「收起」。星课堂的网页不要关。</span></li><li><b>下课：点「■ 下课」，记入成绩册</b><br><span>参与分默认 7 分，你只改突出的几个。星星是奖励，几颗星算优秀由你定。</span></li><li><b>测试和 PBL：做一次，记一次</b><br><span>一学期一次也行，两次也行，自动取平均，空着的不扣分。用键盘方向键移动，可以全屏填写。</span></li><li><b>期末：打开「总成绩」</b><br><span>全班总成绩可以打印或导出 Excel；点「学生报告」，每个学生一页，评语自动写好，可以改。</span></li><li><b>成绩只存在这台电脑的这个浏览器里</b><br><span>换电脑或清理浏览器就没了。看到「⋯」上有红点，就点「备份到文件」。</span></li></ol><button class="primary wide">进入星课堂</button>','guide');
+  const m=modal('<div class="hello"><h1>⭐ 欢迎使用「星课堂」全新升级版</h1><p>课堂奖励与成绩一体化工具：点名、奖励、测试、PBL、期末总成绩，一个网页全部搞定。'+(returning?'<br><b>就是您用过的星星榜，现在更强了。原来的班级和星星都在。</b>':'')+'</p></div><h2 class="gh">1 分钟看懂怎么用</h2><ol class="steps"><li><b>上课：点「▶ 开始上课」</b><br><span>顶上会一直显示「● 上课中」。忘了按也没关系，直接点名字，就自动开始。</span></li><li><b>点名：点一下名字 = ✓ 出勤</b><br><span>左上角：缺勤 → 迟到 → 请假（有假条才算，不扣分）。其他人点「其余全部出勤」。</span></li><li><b>给星：点过名以后，再点名字 = ⭐</b><br><span>卡片上是今天的星，每满 10 颗升一级。右上角 ⚠ 是警告，会弹出原因；奖励的原因点 ▼。都可以不选。</span></li><li><b>投影：点「⛶ 全屏」；放 PPT：点「⧉ 悬浮」</b><br><span>悬浮小窗一直浮在 PPT 上面，不用时点「收起」。星课堂的网页不要关。</span></li><li><b>下课：点「■ 下课」，记入成绩册</b><br><span>参与分默认 7 分，你只改突出的几个。星星是奖励，几颗星算优秀由你定。</span></li><li><b>测试和 PBL：做一次，记一次</b><br><span>一学期一次也行，两次也行，自动取平均，空着的不扣分。用键盘方向键移动，可以全屏填写。</span></li><li><b>期末：打开「总成绩」</b><br><span>全班总成绩可以打印或导出 Excel；点「学生报告」，每个学生一页，评语自动写好，可以改。</span></li><li><b>成绩只存在这台电脑的这个浏览器里</b><br><span>换电脑或清理浏览器就没了。看到「⋯」上有红点，就点「备份到文件」。</span></li></ol><button class="primary wide">进入星课堂</button>','guide');
   m.style.zIndex=30;m.querySelector('button').onclick=()=>{m.close();try{localStorage.setItem(KEY+'.guide2','1');}catch(e){}};
 }
 

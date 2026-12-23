@@ -63,6 +63,10 @@ const WHY={
 const whyOf=(list,t)=>WHY[t].filter(x=>(list||[]).includes(x[0]));
 const whyText=(list,t)=>whyOf(list,t).map(x=>x[1]).join('、');
 
+// 警告明细：每次一条 {h:几点几分, k:[原因]}；s.why 里的警告原因由它汇总而来。旧数据没有明细，原有原因挂在第一条
+const warnsOf=(why,wt,n)=>{const a=(wt||[]).slice(0,n);while(a.length<n)a.push({h:'',k:a.length?[]:whyOf(why,'w').map(x=>x[0])});return a;};
+const warnText=(e,en)=>[e.h,e.k.length?whyOf(e.k,'w').map(x=>en?x[1]+' '+x[2]:x[1]).join('、'):(en?'未选原因':'')].filter(Boolean).join(' ');
+
 // 星星每满 10 颗升一级；累计 = 以前留着的 + 这节课的
 const totOf=s=>s.bank+s.star, lvOf=s=>Math.floor(totOf(s)/10);
 // 以前的版本默认全员出勤；改成老师点名后，没有任何标记的一律退回「未点名」
@@ -144,7 +148,7 @@ function gradebookSheets(c){
   const L=sortedLessons(c);
   out.push({name:'出勤与参与',rows:[[H('No.'),H('学生姓名'),H('出勤(10)'),H('参与(10)'),...L.map(l=>H(l.date))],...c.students.map((s,j)=>[j+1,N(s.name),sc[j].att,sc[j].part,...L.map(l=>cellText(l.rec[s.id],true))])],widths:[6,30,10,10,...L.map(()=>13)],freeze:[1,2]});
   const ev=L.flatMap(l=>c.students.map(s=>[l,s,l.rec[s.id]]).filter(x=>x[2]&&(x[2].s||x[2].w||(x[2].why||[]).length)));
-  if(ev.length)out.push({name:'课堂表现',rows:[[H('日期 Date'),H('学生姓名 Student'),H('星星 ⭐'),H('警告 ⚠'),H('奖励原因 Reward'),H('警告原因 Warning')],...ev.map(([l,s,r])=>[l.date,N(s.name),r.s||null,r.w||null,...['s','w'].map(t=>N(whyOf(r.why,t).map(x=>x[1]+' '+x[2]).join('；')))])],widths:[13,30,9,9,52,52],freeze:[1,2]});
+  if(ev.length)out.push({name:'课堂表现',rows:[[H('日期 Date'),H('学生姓名 Student'),H('星星 ⭐'),H('警告 ⚠'),H('奖励原因 Reward'),H('警告时间和原因 Warning')],...ev.map(([l,s,r])=>[l.date,N(s.name),r.s||null,r.w||null,N(whyOf(r.why,'s').map(x=>x[1]+' '+x[2]).join('；')),N(r.wt?r.wt.map(e=>warnText(e,true)).join('；'):whyOf(r.why,'w').map(x=>x[1]+' '+x[2]).join('；'))])],widths:[13,30,9,9,52,52],freeze:[1,2]});
   for(const kind of ['tests','pbls']){const k=KINDS[kind],T=c[kind];
     out.push({name:kind==='tests'?'测试记录':'PBL记录',rows:[[H('No.'),H('学生姓名'),...T.flatMap(t=>k.cols.map(x=>H(t.name+' '+x.n+'('+x.m+')'))),...k.cols.map(x=>H(x.n+'均分'))],...c.students.map((s,j)=>[j+1,N(s.name),...T.flatMap(t=>k.cols.map(x=>{const v=(t.scores[s.id]||{})[x.k];return v===undefined?null:v;})),...k.cols.map(x=>({v:sc[j][x.k],s:4}))])],widths:[6,30,...T.flatMap(()=>k.cols.map(()=>13)),...k.cols.map(()=>11)],freeze:[1,2]});}
   return out;
