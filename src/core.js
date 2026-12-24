@@ -5,7 +5,20 @@ const ymd=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,
 const md=s=>{const p=String(s||'').split('-');return p.length===3?(+p[1])+'月'+(+p[2])+'日':'';};
 const newStu=name=>({id:uid(),name,star:0,bank:0,warn:0,att:-1});   // att：-1 未点名 0 出勤 1 缺勤 2 迟到 3 请假
 const away=a=>a===1||a===3;                                        // 人不在教室
-const newClass=(name,names)=>({id:uid(),name,students:names.map(newStu),hist:[],giftMode:false,giftIcon:'',since:'',on:0,draft:{},lessons:[],tests:[],pbls:[],info:{school:'',teacher:'',term:''}});
+const newClass=(name,names)=>({id:uid(),name,students:names.map(newStu),hist:[],giftMode:false,giftIcon:'',groups:[],gon:false,gs:[],gv:0,since:'',on:0,draft:{},lessons:[],tests:[],pbls:[],info:{school:'',teacher:'',term:''}});
+
+// 固定分组：c.groups=[{n:组名}]，学生的 s.g 是第几组（没有 = 未分组），一直保留；c.gs 这节课各组得了几次整组星，c.gv 换过几次分组
+// 临时分组：c.tmp={id,d:日期,groups,m:{学生id:第几组},gs,was:之前是否按组排列}，只用这节课，不碰固定分组；下课就去掉
+// c.gon 现在是否按组排列。有临时分组时，看板用临时的
+const TEAMS=[['红队','hóng duì'],['蓝队','lán duì'],['绿队','lǜ duì'],['黄队','huáng duì'],['紫队','zǐ duì'],['橙队','chéng duì']];
+const pyOf=n=>(TEAMS.find(t=>t[0]===n)||[])[1]||'';
+const teams=c=>c.tmp?c.tmp.groups:c.groups;
+const gOf=(c,s)=>{const g=c.tmp?c.tmp.m[s.id]:s.g;return typeof g==='number'&&g<teams(c).length?g:-1;};
+const gsOf=c=>c.tmp?c.tmp.gs:c.gs;
+const dropTmp=c=>{if(!c.tmp)return;c.gon=c.groups.length>0&&c.tmp.was;c.tmp=null;};
+const shuffle=a=>{a=[...a];for(let i=a.length;i>1;){const j=Math.floor(Math.random()*i--);[a[i],a[j]]=[a[j],a[i]];}return a;};
+// 随机分：先发在教室的，再发缺勤和请假的，这样每组来上课的人数最多差 1
+const dealGroups=(list,k)=>{const o={};[...shuffle(list.filter(s=>!away(s.att))),...shuffle(list.filter(s=>away(s.att)))].forEach((s,i)=>o[s.id]=i%k);return o;};
 
 // 三类记录单：做几次算几次，空白不计入（与《课堂记录与成绩跟踪表》同一套规则）
 const KINDS={
@@ -74,6 +87,7 @@ function upgrade(d){
   if(!d.roll){d.classes.forEach(c=>c.students.forEach(s=>{if(!s.att&&!s.star&&!s.warn)s.att=-1;}));d.roll=1;}
   // on：上课开始的时刻，0 = 没在上课，1 = 正在上但不知几点开始（旧数据）。看板上有标记就说明课还没结束
   d.classes.forEach(c=>{if(c.on===undefined)c.on=c.students.some(s=>s.star||s.warn||s.att>=0)?1:0;});
+  d.classes.forEach(c=>{if(!c.groups){c.groups=[];c.gon=false;}c.gs=c.gs||[];c.gv=c.gv||0;});
   if(!d.dirty)d.dirty=[];
   return d;
 }
