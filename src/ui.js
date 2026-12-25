@@ -413,7 +413,7 @@ function renderBar(){
   b.querySelectorAll('[data-v]').forEach(x=>x.onclick=()=>goView(x.dataset.v));
   const on=(q,f)=>{const x=b.querySelector(q);if(x)x.onclick=f;};
   on('[data-safe]',safety);on('[data-undo]',undo);on('[data-float]',toggleFloat);on('[data-fin]',finish);on('[data-full]',()=>setFull(!$('#app.full')));
-  const m=b.querySelector('[data-more]');m.onclick=()=>menu(m,[...(live?[{t:'成绩册（有成绩，请不要投影）'},...VIEWS.slice(1).map(v=>[v[1]+' '+v[2],()=>goView(v[0])]),'-']:[]),['改名单 / 班名',openEdit],'-',['备份到文件'+(needBackup()?'（有新成绩未备份）':''),backup],['从备份恢复…',restore],'-',['重置…',openReset],['使用说明',guide],['🔒 数据安全 Data Privacy',safety]]);
+  const m=b.querySelector('[data-more]');m.onclick=()=>menu(m,[...(live?[{t:'成绩册（有成绩，请不要投影）'},...VIEWS.slice(1).map(v=>[v[1]+' '+v[2],()=>goView(v[0])]),'-']:[]),['改名单 / 班名 / 年级',openEdit],'-',['备份到文件'+(needBackup()?'（有新成绩未备份）':''),backup],['从备份恢复…',restore],'-',['重置…',openReset],['使用说明',guide],['🔒 数据安全 Data Privacy',safety]]);
 }
 function render(){
   closeWhy(document);
@@ -556,25 +556,37 @@ function pageSheet(p,kind){
   });totals();
 }
 
+/* ---- 年级：建班必选，决定等级和及格线 ---- */
+const grRule=gr=>gr+' 年级：'+passOf(gr)+' 分及格';
+function grChips(box,v,on){box.className='grs';box.replaceChildren(...GRS.map(g=>{const b=el('<button type="button"'+(g===v?' class="on" aria-pressed="true"':'')+'>'+g+'</button>');b.onclick=()=>on(g);return b;}));}
+function setGr(g){const c=cur(),ed=Object.keys(c.notes||{}).length;c.gr=g;touchLedger();render();toast('「'+c.name+'」是 '+grRule(g)+(ed?'。你改过的 '+ed+' 条评语没有动，请再看一眼':''),null,ed?8000:4000);}
+function askGr(p){
+  const c=cur(),g=grGuess(c.name);p.innerHTML='<div class="askgr"><h2>'+esc(c.name)+' 是几年级？</h2><p>年级不同，及格线和等级也不同。选一次就行，分数不会变。</p><div data-gr></div>'+(g?'<p class="dim">看班级名称，像是 '+g+' 年级。对的话，点一下 '+g+'。</p>':'')+'</div>';
+  grChips(p.querySelector('[data-gr]'),0,setGr);if(g)p.querySelectorAll('[data-gr] button')[GRS.indexOf(g)].classList.add('hint');
+}
+
 /* ---- 总成绩 ---- */
 function pageFinal(p){
+  if(!cur().gr)return askGr(p);
   const c=cur(),sc=c.students.map(s=>scoreOf(c,s.id)),K=['att','part','ls','rd','wr','pr','ou'],f=v=>v===null?'<span class="dim">—</span>':v,mean=k=>{const a=sc.map(x=>x[k]).filter(x=>x!==null);return a.length?r1(avg(a)):'';};
   p.innerHTML='<div class="head"><h2>'+esc(c.name)+' 总成绩</h2>'+secret+'<span class="sp"></span><button class="noprint" data-rep>学生报告</button><button class="noprint" data-print>打印</button><button class="primary noprint" data-x>导出 Excel</button></div>'+
-  '<div class="meta noprint">'+[['school','学校'],['teacher','教师'],['term','学期']].map(x=>'<label>'+x[1]+'<input data-i="'+x[0]+'" value="'+esc(c.info[x[0]]||'')+'"></label>').join('')+'</div>'+
+  '<div class="meta noprint">'+[['school','学校'],['teacher','教师'],['term','学期']].map(x=>'<label>'+x[1]+'<input data-i="'+x[0]+'" value="'+esc(c.info[x[0]]||'')+'"></label>').join('')+'<label>年级<select data-gr>'+GRS.map(g=>'<option value="'+g+'"'+(g===c.gr?' selected':'')+'>'+g+' 年级</option>').join('')+'</select></label></div>'+
   '<p class="sm dim" style="margin-bottom:8px">已记 '+c.lessons.length+' 节课，'+c.tests.length+' 次测试，'+c.pbls.length+' 次 PBL。各项取平均，做几次算几次。</p>'+
-  '<div class="tw"><table><thead><tr><th class="n">学生</th><th>出勤<br>/10</th><th>参与<br>/10</th><th>听说<br>/20</th><th>认读<br>/15</th><th>书写<br>/15</th><th>过程<br>/15</th><th>成果<br>/15</th><th>总分<br>/100</th><th>等级</th></tr></thead><tbody>'+c.students.map((s,i)=>'<tr><td class="n" dir="auto"><i>'+(i+1)+'</i>'+esc(s.name)+'</td>'+K.map(k=>'<td>'+f(sc[i][k])+(k==='att'&&sc[i].leave?'<small class="lf">请假'+sc[i].leave+'</small>':'')+'</td>').join('')+'<td class="tot">'+f(sc[i].total)+'</td><td>'+(sc[i].grade?'<b>'+sc[i].grade+'</b>':'<span class="miss" title="未录：'+sc[i].missing.join('、')+'">未录齐</span>')+'</td></tr>').join('')+'<tr class="mean"><td class="n">全班平均</td>'+[...K,'total'].map(k=>'<td>'+mean(k)+'</td>').join('')+'<td></td></tr></tbody></table></div><div class="rub noprint">「未录齐」：还有分项没有分数，现在的总分只是已录部分相加，所以先不给等级。学生确实没参加、要按 0 分算的，到记录单里填 0。等级按 MOE 16 档，仅供参考，上报以分数为准。</div>';
+  '<div class="tw"><table><thead><tr><th class="n">学生</th><th>出勤<br>/10</th><th>参与<br>/10</th><th>听说<br>/20</th><th>认读<br>/15</th><th>书写<br>/15</th><th>过程<br>/15</th><th>成果<br>/15</th><th>总分<br>/100</th><th>等级</th></tr></thead><tbody>'+c.students.map((s,i)=>'<tr><td class="n" dir="auto"><i>'+(i+1)+'</i>'+esc(s.name)+'</td>'+K.map(k=>'<td>'+f(sc[i][k])+(k==='att'&&sc[i].leave?'<small class="lf">请假'+sc[i].leave+'</small>':'')+'</td>').join('')+'<td class="tot">'+f(sc[i].total)+'</td><td>'+(sc[i].grade?'<b>'+sc[i].grade+'</b>':'<span class="miss" title="未录：'+sc[i].missing.join('、')+'">未录齐</span>')+'</td></tr>').join('')+'<tr class="mean"><td class="n">全班平均</td>'+[...K,'total'].map(k=>'<td>'+mean(k)+'</td>').join('')+'<td></td></tr></tbody></table></div><div class="rub noprint">「未录齐」：还有分项没有分数，现在的总分只是已录部分相加，所以先不给等级。学生确实没参加、要按 0 分算的，到记录单里填 0。<br>'+c.gr+' 年级的等级：'+passOf(c.gr)+' 分及格，'+passOf(c.gr)+' 分以下是 F'+(c.gr>=9?'，没有 E':'')+'。等级仅供参考，上报以分数为准。</div>';
+  p.querySelector('[data-gr]').onchange=e=>setGr(+e.target.value);
   p.querySelectorAll('[data-i]').forEach(i=>i.onchange=()=>{c.info[i.dataset.i]=i.value.trim();save();});
   p.querySelector('[data-rep]').onclick=()=>{view='report';render();};p.querySelector('[data-print]').onclick=()=>print();p.querySelector('[data-x]').onclick=()=>{download(makeXlsx(gradebookSheets(c)),c.name+'_总成绩_'+ymd()+'.xlsx');toast('已导出到 Excel：总成绩、出勤参与、课堂表现、测试、PBL');};
 }
 /* ---- 学生报告：每人一页 A4，给家长看，不放工具署名 ---- */
 let repSel='all';
 function pageReport(p){
+  if(!cur().gr)return askGr(p);
   const c=cur(),I=c.info;if(repSel!=='all'&&!c.students.some(s=>s.id===repSel))repSel='all';
   const list=c.students.filter(s=>repSel==='all'||s.id===repSel),part=list.filter(s=>!scoreOf(c,s.id).grade);c.notes=c.notes||{};
   const sheet=s=>{const x=scoreOf(c,s.id),cnt=(kind,k)=>c[kind].filter(t=>typeof(t.scores[s.id]||{})[k]==='number').length,f=v=>v===null?'—':v,tst=k=>'Average of '+cnt('tests',k)+' test(s)　测试平均',pb=k=>'Average of '+cnt('pbls',k)+' project(s)　项目平均';
     const rows=[['Attendance 出勤',10,x.att,(x.lessons?'Present '+x.present+' of '+x.lessons+' lessons'+(x.late?' (late '+x.late+')':'')+'　出勤 '+x.present+'/'+x.lessons+' 节':'')+(x.leave?'<br>Excused '+x.leave+', not counted　请假 '+x.leave+' 节，不计入':''),x.leave],['Participation 参与',10,x.part,'Average of class records　课堂记录平均'],['Listening &amp; Speaking 听说',20,x.ls,tst('ls')],['Reading 认读',15,x.rd,tst('rd')],['Writing 书写',15,x.wr,tst('wr')],['PBL Process 过程',15,x.pr,pb('pr')],['PBL Outcome 成果',15,x.ou,pb('ou')]];
     return '<section class="rep" data-s="'+s.id+'"><h3>Individual Student Report<br><span>学生个人报告　AY '+schoolYear()+'</span></h3>'+
-    '<table class="ri">'+[[['Student 姓名',s.name],['Class 班级',c.name]],[['School 学校',I.school],['Term 学期',I.term]],[['Teacher 教师',I.teacher]]].map(r=>'<tr>'+r.map(q=>'<th>'+q[0]+'</th><td dir="auto"'+(r.length===1?' colspan="3"':'')+'>'+esc(q[1]||'')+'</td>').join('')+'</tr>').join('')+'</table>'+
+    '<table class="ri">'+[[['Student 姓名',s.name],['Class 班级',c.name]],[['School 学校',I.school],['Term 学期',I.term]],[['Teacher 教师',I.teacher],['Grade Level 年级',c.gr]]].map(r=>'<tr>'+r.map(q=>'<th>'+q[0]+'</th><td dir="auto"'+(r.length===1?' colspan="3"':'')+'>'+esc(String(q[1]||''))+'</td>').join('')+'</tr>').join('')+'</table>'+
     '<table class="rs"><thead><tr><th>Category 分项</th><th>Max 满分</th><th>Score 得分</th><th>Detail 说明</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+r[0]+'</td><td>'+r[1]+'</td><td><b>'+f(r[2])+'</b></td><td>'+(r[2]===null&&!r[4]?'':r[3])+'</td></tr>').join('')+'<tr class="rt"><td>TOTAL 总分</td><td>100</td><td>'+(x.grade?x.total:'—')+'</td><td>GRADE 等级：'+(x.grade||'—')+'</td></tr></tbody></table>'+
     '<h4>Teacher\'s Summary 学期评语 <button class="link noprint" data-auto'+(c.notes[s.id]===undefined?' hidden':'')+'>恢复自动评语</button></h4><div class="note" contenteditable="plaintext-only" spellcheck="false" dir="auto">'+esc(c.notes[s.id]===undefined?autoNote(s.name,x):c.notes[s.id])+'</div>'+
     '<div class="sig"><span>Teacher Signature 教师签名</span><span>Date 日期</span></div></section>';};
@@ -600,21 +612,24 @@ function preview(ta,box){const r=parseNames(ta.value);box.innerHTML=r.names.leng
 function openSetup(){
   const first=!data.classes.length;if(first){const a=$('#app');if(a)a.remove();if(pip)pip.close();}
   document.querySelectorAll('.modal[data-setup]').forEach(x=>x.remove());
-  const m=modal('<h1>'+(first?'⭐ 星课堂':'新建班级')+'</h1>'+(first?'<p class="subt">课堂奖励与成绩一体化工具</p>':'')+'<p class="dim">名单只贴一次，以后每天打开就能用。</p><label class="f">班级名称</label><input data-n placeholder="6A"><label class="f">学生名单：一行一个名字，可以从 Excel 直接复制</label><textarea placeholder="Khalifa Al Mansoori&#10;Fatima Al Zaabi&#10;Ahmed Al Nuaimi"></textarea><div data-pv></div><div class="row">'+(first?'':'<button data-c>取消</button>')+'<button class="primary" data-ok>保存班级</button></div>'+(first?'<div class="row" style="justify-content:center;gap:18px"><button class="link" style="flex:none" data-r>从备份恢复</button><button class="link" style="flex:none" data-g>使用说明</button><button class="link" style="flex:none" data-sf>🔒 数据安全 Data Privacy</button></div>':'')+'<div class="byline">Designed by Dr. Zhou Fang · 2027年全新升级版</div>');
+  const m=modal('<h1>'+(first?'⭐ 星课堂':'新建班级')+'</h1>'+(first?'<p class="subt">课堂奖励与成绩一体化工具</p>':'')+'<p class="dim">名单只贴一次，以后每天打开就能用。</p><label class="f">班级名称</label><input data-n placeholder="6A"><label class="f">几年级（决定等级和及格线）</label><div data-gr></div><label class="f">学生名单：一行一个名字，可以从 Excel 直接复制</label><textarea placeholder="Khalifa Al Mansoori&#10;Fatima Al Zaabi&#10;Ahmed Al Nuaimi"></textarea><div data-pv></div><div class="row">'+(first?'':'<button data-c>取消</button>')+'<button class="primary" data-ok>保存班级</button></div>'+(first?'<div class="row" style="justify-content:center;gap:18px"><button class="link" style="flex:none" data-r>从备份恢复</button><button class="link" style="flex:none" data-g>使用说明</button><button class="link" style="flex:none" data-sf>🔒 数据安全 Data Privacy</button></div>':'')+'<div class="byline">Designed by Dr. Zhou Fang · 2027年全新升级版</div>');
   m.dataset.setup=1;if(first)m.style.background='var(--bg)';
   const ta=m.querySelector('textarea'),pv=m.querySelector('[data-pv]');ta.oninput=()=>preview(ta,pv);
+  const nm=m.querySelector('[data-n]'),gb=m.querySelector('[data-gr]');let gr=0,own=false;const dg=()=>grChips(gb,gr,g=>{gr=g;own=true;dg();});dg();nm.oninput=()=>{if(!own){gr=grGuess(nm.value);dg();}};
   if(first){m.querySelector('[data-r]').onclick=restore;m.querySelector('[data-g]').onclick=guide;m.querySelector('[data-sf]').onclick=safety;}else m.querySelector('[data-c]').onclick=m.close;
-  m.querySelector('[data-ok]').onclick=()=>{const n=m.querySelector('[data-n]').value.trim(),l=preview(ta,pv);if(!n)return toast('请填班级名称，比如 6A');if(!l.length)return toast('请贴上学生名单，一行一个名字');data.classes.push(newClass(n,l));data.active=data.classes.length-1;view='board';sel={tests:null,pbls:null};save();m.close();render();};
+  m.querySelector('[data-ok]').onclick=()=>{const n=m.querySelector('[data-n]').value.trim(),l=preview(ta,pv);if(!n)return toast('请填班级名称，比如 6A');if(!gr)return toast('请选一下这个班是几年级');if(!l.length)return toast('请贴上学生名单，一行一个名字');const nc=newClass(n,l);nc.gr=gr;data.classes.push(nc);data.active=data.classes.length-1;view='board';sel={tests:null,pbls:null};save();m.close();render();};
 }
 function openEdit(){
   const c=cur();let list=c.students.map(s=>({id:s.id,name:s.name}));
-  const m=modal('<h1>改名单</h1><p class="dim">改拼写不影响星星和成绩。</p><label class="f">班级名称</label><input data-n value="'+esc(c.name)+'"><label class="f">学生</label><div class="elist"></div><label class="f">加学生：一行一个名字，加在最后</label><textarea style="height:74px"></textarea><div class="row"><button data-c>取消</button><button class="primary" data-ok>保存</button></div><div class="byline">Designed by Dr. Zhou Fang · 2027年全新升级版</div>');
+  const m=modal('<h1>改名单、班名和年级</h1><p class="dim">改拼写不影响星星和成绩。</p><label class="f">班级名称</label><input data-n value="'+esc(c.name)+'"><label class="f">几年级（决定等级和及格线）</label><div data-gr></div><label class="f">学生</label><div class="elist"></div><label class="f">加学生：一行一个名字，加在最后</label><textarea style="height:74px"></textarea><div class="row"><button data-c>取消</button><button class="primary" data-ok>保存</button></div><div class="byline">Designed by Dr. Zhou Fang · 2027年全新升级版</div>');
   const box=m.querySelector('.elist'),draw=()=>{box.replaceChildren(...list.map((x,i)=>{const r=el('<div class="er"><i>'+(i+1)+'</i><input dir="auto"><button class="danger" title="移出名单">移出</button></div>');const q=r.querySelector('input');q.value=x.name;q.oninput=()=>x.name=q.value;r.querySelector('button').onclick=()=>{list.splice(i,1);draw();};return r;}));};draw();
+  let gr=c.gr||grGuess(c.name);const gb=m.querySelector('[data-gr]'),dg=()=>grChips(gb,gr,g=>{gr=g;dg();});dg();
   m.querySelector('[data-c]').onclick=m.close;
   m.querySelector('[data-ok]').onclick=()=>{
+    if(!gr)return toast('请选一下这个班是几年级');
     const add=parseNames(m.querySelector('textarea').value).names,keep=list.filter(x=>x.name.trim()),ids=new Set(keep.map(x=>x.id)),gone=c.students.filter(s=>!ids.has(s.id));
     if(!keep.length&&!add.length)return toast('名单不能是空的');
-    const go=()=>{const by=Object.fromEntries(c.students.map(s=>[s.id,s]));c.name=m.querySelector('[data-n]').value.trim()||c.name;c.students=[...keep.map(x=>{by[x.id].name=x.name.trim();return by[x.id];}),...add.map(newStu)];save();m.close();render();if(add.length&&c.lessons.length)toast('新加的学生：之前的 '+c.lessons.length+' 节课按「未入班」处理，不计入成绩',null,7000);};
+    const go=()=>{const by=Object.fromEntries(c.students.map(s=>[s.id,s]));c.name=m.querySelector('[data-n]').value.trim()||c.name;c.gr=gr;c.students=[...keep.map(x=>{by[x.id].name=x.name.trim();return by[x.id];}),...add.map(newStu)];save();m.close();render();if(add.length&&c.lessons.length)toast('新加的学生：之前的 '+c.lessons.length+' 节课按「未入班」处理，不计入成绩',null,7000);};
     gone.length?ask('把 '+gone.map(s=>s.name).join('、')+' 移出名单？\n移出后，成绩和星星不再显示，也不能找回。',go,'移出',true):go();
   };
 }

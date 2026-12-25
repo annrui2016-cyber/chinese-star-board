@@ -5,7 +5,7 @@ const ymd=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,
 const md=s=>{const p=String(s||'').split('-');return p.length===3?(+p[1])+'月'+(+p[2])+'日':'';};
 const newStu=name=>({id:uid(),name,star:0,bank:0,warn:0,att:-1});   // att：-1 未点名 0 出勤 1 缺勤 2 迟到 3 请假
 const away=a=>a===1||a===3;                                        // 人不在教室
-const newClass=(name,names)=>({id:uid(),name,students:names.map(newStu),hist:[],giftMode:false,giftIcon:'',groups:[],gon:false,gs:[],gv:0,since:'',on:0,draft:{},lessons:[],tests:[],pbls:[],info:{school:'',teacher:'',term:''}});
+const newClass=(name,names)=>({id:uid(),name,students:names.map(newStu),hist:[],gr:0,giftMode:false,giftIcon:'',groups:[],gon:false,gs:[],gv:0,since:'',on:0,draft:{},lessons:[],tests:[],pbls:[],info:{school:'',teacher:'',term:''}});
 
 // 固定分组：c.groups=[{n:组名}]，学生的 s.g 是第几组（没有 = 未分组），一直保留；c.gs 这节课各组得了几次整组星，c.gv 换过几次分组
 // 临时分组：c.tmp={id,d:日期,groups,m:{学生id:第几组},gs,was:之前是否按组排列}，只用这节课，不碰固定分组；下课就去掉
@@ -30,7 +30,10 @@ const KINDS={
 const r1=x=>Math.round((x+1e-9)*10)/10;
 const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
 const GRADES=[[97,'A+'],[93,'A'],[90,'A-'],[87,'B+'],[83,'B'],[80,'B-'],[77,'C+'],[73,'C'],[70,'C-'],[67,'D+'],[63,'D'],[60,'D-'],[57,'E+'],[53,'E'],[50,'E-']];
-const gradeOf=t=>{for(const [m,g] of GRADES) if(t>=m) return g;return 'F';};
+// 班级的年级 c.gr：3–12，0 = 还没选（以前建的班）。3–8 年级 50 分及格；9–12 年级 60 分及格，没有 E
+const GRS=[3,4,5,6,7,8,9,10,11,12], passOf=gr=>gr>=9?60:50;
+const gradeOf=(t,gr)=>{if(t<passOf(gr))return 'F';for(const [m,g] of GRADES) if(t>=m) return g;return 'F';};
+const grGuess=n=>{const m=/^\s*(?:grade|gr|g|year|y)?[\s.\-]*(\d{1,2})(?!\d)/i.exec(n||''),v=m?+m[1]:0;return GRS.includes(v)?v:0;};   // 从班名猜年级：6A、10/2、G7
 
 // 一个学生的七个分项 + 总分。没有数据的分项是 null，不当成 0 分糊过去
 function scoreOf(c,sid){
@@ -50,16 +53,16 @@ function scoreOf(c,sid){
   const nm={att:'出勤',part:'参与',ls:'听说',rd:'认读',wr:'书写',pr:'PBL过程',ou:'PBL成果'};
   out.missing=parts.filter(k=>out[k]===null&&!(k==='part'&&recs.length)).map(k=>nm[k]);
   out.lessons=recs.length;out.present=present.length;out.late=recs.filter(r=>r.a===2).length;out.leave=all.length-recs.length;
-  out.grade=out.missing.length?'':gradeOf(out.total);
+  out.grade=out.missing.length?'':gradeOf(out.total,c.gr);
   return out;
 }
 
-// 学期评语：与原《跟踪表》学生报告同一套措辞和分数线
+// 学期评语：措辞与原《跟踪表》学生报告相同；及格线按年级（E 只在 3–8 年级出现，算及格）
 function autoNote(name,s){
   if(s.total===null) return 'No assessment data recorded yet. 暂无评估数据。';
   if(!s.grade) return 'Some results have not been recorded yet. 部分成绩尚未录入。';
   const g=s.grade[0],t=s.total+'/100 (Grade '+s.grade+').',a=s.att||0,p=s.part||0,L=s.ls+s.rd+s.wr,B=s.pr+s.ou;
-  return name+({A:' has achieved an outstanding result in Chinese this term, with a total score of ',B:' has achieved a very good result in Chinese this term, with a total score of ',C:' has achieved a satisfactory result in Chinese this term, with a total score of ',D:' has passed Chinese this term, with a total score of '}[g]||' has not yet reached the passing standard this term, with a total score of ')+t+
+  return name+({A:' has achieved an outstanding result in Chinese this term, with a total score of ',B:' has achieved a very good result in Chinese this term, with a total score of ',C:' has achieved a satisfactory result in Chinese this term, with a total score of ',D:' has passed Chinese this term, with a total score of ',E:' has passed Chinese this term, with a total score of '}[g]||' has not yet reached the passing standard this term, with a total score of ')+t+
     (a>=9?' Attendance was excellent':a>=7?' Attendance was generally good':' Attendance needs improvement')+
     (p>=9?', and participation in class was active and enthusiastic.':p>=6?', and participation in class was steady.':', and more active participation in class is encouraged.')+
     (L>=42?' Language skills across listening, speaking, reading and writing are strong for this level.':L>=30?' Language skills are developing steadily across listening, speaking, reading and writing.':' Language skills would benefit from more practice and support.')+
@@ -87,7 +90,7 @@ function upgrade(d){
   if(!d.roll){d.classes.forEach(c=>c.students.forEach(s=>{if(!s.att&&!s.star&&!s.warn)s.att=-1;}));d.roll=1;}
   // on：上课开始的时刻，0 = 没在上课，1 = 正在上但不知几点开始（旧数据）。看板上有标记就说明课还没结束
   d.classes.forEach(c=>{if(c.on===undefined)c.on=c.students.some(s=>s.star||s.warn||s.att>=0)?1:0;});
-  d.classes.forEach(c=>{if(!c.groups){c.groups=[];c.gon=false;}c.gs=c.gs||[];c.gv=c.gv||0;});
+  d.classes.forEach(c=>{if(!c.groups){c.groups=[];c.gon=false;}c.gs=c.gs||[];c.gv=c.gv||0;c.gr=c.gr||0;});
   if(!d.dirty)d.dirty=[];
   return d;
 }
@@ -150,7 +153,7 @@ function zipStore(files){
 }
 function gradebookSheets(c){
   const H=v=>({v,s:1}),N=v=>({v,s:3}),n=c.students.length,sc=c.students.map(s=>scoreOf(c,s.id));
-  const i=c.info,line=[['学校 School',i.school],['教师 Teacher',i.teacher],['班级 Class',c.name],['学期 Term',i.term]].filter(x=>x[1]).map(x=>x[0]+'：'+x[1]).join('　　');
+  const i=c.info,line=[['学校 School',i.school],['教师 Teacher',i.teacher],['班级 Class',c.name],['年级 Grade Level',c.gr],['学期 Term',i.term]].filter(x=>x[1]).map(x=>x[0]+'：'+x[1]).join('　　');
   const K=['att','part','ls','rd','wr','pr','ou'];
   const rows=[[{v:'期末总成绩 Final Summary',s:2}],[{v:line,s:2}],
     [H('No.'),H('学生姓名 Student'),H('出勤与参与 (20)'),H(''),H('语言能力 Language (50)'),H(''),H(''),H('PBL 项目 (30)'),H(''),H('总分 Total (100)'),H('等级 Grade'),H('备注')],

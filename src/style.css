@@ -272,3 +272,7 @@ body.float .cb:not(.y){width:22px;height:22px;font-size:11px;top:2px}body.float 
 body.pill .fb{flex:1;border:0}body.pill .fb .last{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;font-size:15px}
 @media (max-width:1180px){.nav button{padding:6px 8px}}
 @media print{body{overflow:visible;background:#fff}html,body,#app{height:auto;display:block}.bar,.sub,.noprint,.toast,.menu{display:none!important}.page{overflow:visible;padding:0}.tw{border:0;max-width:none}th,td{position:static!important;border:1px solid #999}@page{size:A4 landscape;margin:10mm}td{padding-top:4px;padding-bottom:4px}.rep .ri td,.rep .ri th,.rep .rs td,.rep .rs th{padding:9px 10px}@page rep{size:A4 portrait;margin:14mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.rep{page:rep;border:0;padding:0;margin:0;max-width:none;break-after:page;break-inside:avoid}.rep:last-child{break-after:auto}.rep .note{border-color:#999}}
+.grs{display:grid;grid-template-columns:repeat(10,1fr);gap:5px}.grs button{padding:7px 0;font-size:15px;font-weight:700}.grs button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.askgr{max-width:560px;margin:7vh auto 0;text-align:center}.askgr p{margin:8px 0 14px}.askgr .grs button{padding:13px 0;font-size:19px}
+.meta select{display:block;margin-top:2px}
+.grs button.hint{box-shadow:0 0 0 2px var(--ink)}.ri th{white-space:nowrap}
