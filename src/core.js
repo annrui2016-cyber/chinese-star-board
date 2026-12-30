@@ -76,6 +76,13 @@ const WHY={
   s:[['s1','积极发言','Spoke up in class'],['s2','认真参与','Active participation'],['s3','有进步','Good progress'],['s4','大胆说中文','Spoke Chinese'],['s5','认真听讲','Listened carefully'],['s6','完成练习','Completed the work'],['s7','书写认真','Neat writing'],['s8','帮助同学','Helped a classmate'],['s9','合作得好','Great teamwork'],['s10','遵守纪律','Followed the rules']],
   w:[['w1','打闹','Rough play'],['w2','说话、打扰上课','Talking / disrupting'],['w3','不尊重同学','Disrespect to classmates'],['w4','不尊重老师','Disrespect to the teacher'],['w5','跑出教室','Left the classroom'],['w6','随意离开座位','Out of seat'],['w7','没有做练习','Did not do the work'],['w8','不参与活动','Not participating'],['w9','没带学习用品','No learning materials'],['w10','玩手机或平板','Off-task on device']]
 };
+// 临时外出（出门卡）：学生还算出勤，只记几点出去、什么原因、多久回来。s.tr=[{k:原因,t:出去,e:回来，0=还在外面}]；记入成绩册后是 {k,h:几点几分,m:几分钟，0=下课时没点返回}
+const OUT=[['o1','去洗手间','Restroom'],['o2','身体不适 / 去医务室','Feeling unwell / Clinic'],['o3','学校通知外出','Called by school'],['o4','其他','Other']];
+const outNow=s=>{const a=s.tr||[],e=a[a.length-1];return e&&!e.e?e:null;};
+const outName=(q,en)=>{const x=OUT.find(o=>o[0]===q);return x?x[1]+(en?' '+x[2]:''):'';};
+const outMin=e=>{const m=Math.max(1,Math.round((e.e-e.t)/6e4));return e.e&&m<=180?m:0;};
+const tripRec=a=>(a||[]).map(e=>({k:e.k,h:clock(e.t),m:outMin(e)}));
+const tripText=(e,en)=>[e.h,outName(e.k,en),e.m?e.m+' 分钟':'没点返回'].join(' ');
 const whyOf=(list,t)=>WHY[t].filter(x=>(list||[]).includes(x[0]));
 const whyText=(list,t)=>whyOf(list,t).map(x=>x[1]).join('、');
 
@@ -164,8 +171,8 @@ function gradebookSheets(c){
   const out=[{name:'期末总成绩',rows,widths:[6,30,10,10,10,10,10,10,10,12,10,30],merges:['A1:L1','A2:L2','A3:A4','B3:B4','C3:D3','E3:G3','H3:I3','J3:J4','K3:K4','L3:L4'],freeze:[4,2]}];
   const L=sortedLessons(c);
   out.push({name:'出勤与参与',rows:[[H('No.'),H('学生姓名'),H('出勤(10)'),H('参与(10)'),...L.map(l=>H(l.date))],...c.students.map((s,j)=>[j+1,N(s.name),sc[j].att,sc[j].part,...L.map(l=>cellText(l.rec[s.id],true))])],widths:[6,30,10,10,...L.map(()=>13)],freeze:[1,2]});
-  const ev=L.flatMap(l=>c.students.map(s=>[l,s,l.rec[s.id]]).filter(x=>x[2]&&(x[2].s||x[2].w||(x[2].why||[]).length)));
-  if(ev.length)out.push({name:'课堂表现',rows:[[H('日期 Date'),H('学生姓名 Student'),H('星星 ⭐'),H('警告 ⚠'),H('奖励原因 Reward'),H('警告时间和原因 Warning')],...ev.map(([l,s,r])=>[l.date,N(s.name),r.s||null,r.w||null,N(whyOf(r.why,'s').map(x=>x[1]+' '+x[2]).join('；')),N(r.wt?r.wt.map(e=>warnText(e,true)).join('；'):whyOf(r.why,'w').map(x=>x[1]+' '+x[2]).join('；'))])],widths:[13,30,9,9,52,52],freeze:[1,2]});
+  const ev=L.flatMap(l=>c.students.map(s=>[l,s,l.rec[s.id]]).filter(x=>x[2]&&(x[2].s||x[2].w||(x[2].why||[]).length||(x[2].tr||[]).length)));
+  if(ev.length)out.push({name:'课堂表现',rows:[[H('日期 Date'),H('学生姓名 Student'),H('星星 ⭐'),H('警告 ⚠'),H('奖励原因 Reward'),H('警告时间和原因 Warning'),H('临时外出 Hall pass')],...ev.map(([l,s,r])=>[l.date,N(s.name),r.s||null,r.w||null,N(whyOf(r.why,'s').map(x=>x[1]+' '+x[2]).join('；')),N(r.wt?r.wt.map(e=>warnText(e,true)).join('；'):whyOf(r.why,'w').map(x=>x[1]+' '+x[2]).join('；')),N((r.tr||[]).map(e=>tripText(e,true)).join('；'))])],widths:[13,30,9,9,52,52,44],freeze:[1,2]});
   for(const kind of ['tests','pbls']){const k=KINDS[kind],T=c[kind];
     out.push({name:kind==='tests'?'测试记录':'PBL记录',rows:[[H('No.'),H('学生姓名'),...T.flatMap(t=>k.cols.map(x=>H(t.name+' '+x.n+'('+x.m+')'))),...k.cols.map(x=>H(x.n+'均分'))],...c.students.map((s,j)=>[j+1,N(s.name),...T.flatMap(t=>k.cols.map(x=>{const v=(t.scores[s.id]||{})[x.k];return v===undefined?null:v;})),...k.cols.map(x=>({v:sc[j][x.k],s:4}))])],widths:[6,30,...T.flatMap(()=>k.cols.map(()=>13)),...k.cols.map(()=>11)],freeze:[1,2]});}
   return out;
