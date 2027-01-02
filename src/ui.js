@@ -141,7 +141,8 @@ function groupStar(...gs){
 }
 /* ---- 磁铁游戏：另一个网页文件，和星课堂放在同一个文件夹，全屏开在星课堂上面。
    只把组的颜色和组名传过去，不传学生名字和成绩；它只传回哪几组是冠军，加不加星由老师点 ---- */
-const GAME='中文磁铁游戏世界.html';let gm=null;
+const GAME='中文磁铁游戏世界.html';let gm=null,played='';
+const playKey=c=>[c.id,c.on,c.tmp?c.tmp.id:''].join();
 const gameTeams=c=>c.on&&c.gon?teamsOf(c).filter(t=>t.i>=0&&t.m.some(s=>!away(s.att))):[];
 function openGame(){
   const c=cur(),T=gameTeams(c);if(gm||locked)return;
@@ -149,11 +150,11 @@ function openGame(){
   if(c.students.every(s=>s.att<0))return toast('先点名，再开始游戏');
   closeMenu();closeWhy(document);
   const local=location.protocol==='file:',root=document.documentElement,was=!!document.fullscreenElement,f=document.createElement('iframe'),m=el('<div class="gamebox"><p>正在打开游戏…'+(location.protocol==='file:'?'':'<br>第一次要下载，请等一会儿。')+'</p><button>回到星课堂</button></div>');let t=0,ok=false;
-  const fail=()=>{if(!ok)m.querySelector('p').innerHTML=local?'没有打开游戏。<br>请把「'+GAME+'」和星课堂放在同一个文件夹里，文件名不要改。<br>如果是下载的压缩包，请先全部解压，再打开星课堂。':'没有打开游戏。<br>请检查网络，再点一次「🧲 游戏」。';};
+  const fail=()=>{if(!ok)m.querySelector('p').innerHTML=local?'没有打开游戏。<br>请把「'+GAME+'」和星课堂放在同一个文件夹里，文件名不要改。<br>如果是下载的压缩包，请先全部解压，再打开星课堂。':'没有打开游戏。<br>请检查网络，再点一次「🧲 磁铁游戏」。';};
   const close=()=>{clearTimeout(t);removeEventListener('message',on);m.remove();gm=null;if(!was&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});};
   const on=e=>{
     if(e.source!==f.contentWindow||(!local&&e.origin!==location.origin)||!e.data)return;const d=e.data;
-    if(d.m==='ready'){ok=true;clearTimeout(t);m.classList.add('ok');e.source.postMessage({teams:T.map(x=>({i:x.i,n:x.n}))},local?'*':location.origin);f.focus();}
+    if(d.m==='ready'){ok=true;clearTimeout(t);m.classList.add('ok');played=playKey(c);if($('#roll')&&view==='board')renderRoll();e.source.postMessage({teams:T.map(x=>({i:x.i,n:x.n}))},local?'*':location.origin);f.focus();}
     else if(locked)return;
     else if(d.m==='full'){if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});else if(root.requestFullscreen)root.requestFullscreen().catch(()=>{});}
     else if(d.m==='exit')close();
@@ -434,12 +435,18 @@ function teamsOf(c){
   return a.length&&rest.length?[...a,{i:-1,n:'未分组',m:rest}]:a;
 }
 /* ---- 分组：固定分组一直保留；临时分组只用这节课，下课自动去掉，不影响固定分组。都可以点着分，也可以随机分 ---- */
-const teamLabel=c=>!c.gon?'👥 分组':c.tmp?'🎲 临时分组':'👥 固定分组';
+const teamLabel=c=>c.gon?'👥 分组设置':'👥 分组';
 function teamBtn(b){
-  const c=cur(),has=c.groups.length>0,turn=[c.gon?'全班排在一起（分组还留着）':c.tmp?'按临时分组排列':'按固定分组排列',()=>{c.gon=!c.gon;save();render();}],T=['🎲 临时分组…（只用这节课）',()=>openTeams(true)];
-  menu(b,c.tmp?[{t:'临时分组：只用这节课，下课自动去掉'},turn,['调整临时分组…',()=>openTeams(true)],['保存为固定分组',keepTmp],['结束临时分组'+(has?'，回到固定分组':''),()=>{dropTmp(c);c.gon=has;save();render();}]]
-    :has?[{t:'固定分组：一直保留'},turn,['改固定分组…',()=>openTeams(false)],['取消固定分组',dropTeams,'danger'],'-',T]
+  const c=cur(),has=c.groups.length>0,back=c.tmp?'按临时分组排列':'按固定分组排列',flip=()=>{c.gon=!c.gon;save();render();},T=['🎲 临时分组…（只用这节课）',()=>openTeams(true)],on=c.gon;
+  const end=()=>{dropTmp(c);c.gon=has;save();render();},all=on&&!c.on?[['返回全班（分组还留着）',flip]]:[];   // 上课时，「返回全班」是外面单独的按钮
+  menu(b,c.tmp?[{t:'现在用的是临时分组：只用这节课，下课自动去掉'},...(on?[]:[[back,flip]]),['调整分组…',()=>openTeams(true)],['改成固定分组（一直保留）',keepTmp],...all,['取消临时分组'+(has?'，回到固定分组':''),end]]
+    :has?[{t:'现在用的是固定分组：一直保留'},...(on?[]:[[back,flip]]),['调整分组…',()=>openTeams(false)],...all,T,'-',['取消固定分组',dropTeams,'danger']]
     :[['👥 固定分组…（一直保留）',()=>openTeams(false)],T]);
+}
+// 一点就回到全班；分好的组还留着，随时能再用
+function wholeClass(){
+  const c=cur();c.gon=false;save();render();
+  toast('已返回全班，分好的组还留着',['回到分组',()=>{const d=cur();if(d.id===c.id&&teams(d).length){d.gon=true;save();render();}}],6000);
 }
 // 不想分组了：去掉固定分组，星星和成绩不动；点错了可以马上恢复
 function dropTeams(){
@@ -496,8 +503,11 @@ function renderRoll(){
     box.querySelector('[data-start]').onclick=startLesson;box.querySelector('[data-float]').onclick=toggleFloat;const t=box.querySelector('[data-team]');t.onclick=()=>teamBtn(t);box.querySelector('[data-tm]').onclick=()=>tsize(tv==='off'?'card':'off');tpaint();return;
   }
   const n=v=>c.students.filter(s=>s.att===v).length,left=n(-1),ot=c.students.filter(outNow).length,trip=c.students.some(s=>(s.tr||[]).length);
-  $('#roll').innerHTML='<span class="rc here">✓ 出勤 <b>'+n(0)+'</b></span><span class="rc abs">🚫 缺勤 <b>'+n(1)+'</b></span><span class="rc late">⏰ 迟到 <b>'+n(2)+'</b></span><span class="rc leave">📝 请假 <b>'+n(3)+'</b></span>'+(trip?'<button class="rc out'+(ot?' on':'')+'" data-trip title="看外出记录">🚪 '+(ot?'外出 <b>'+ot+'</b>':'外出记录')+'</button>':'')+(left?'<span class="rc">未点名 <b>'+left+'</b></span><button data-all>其余全部出勤</button>':'')+'<button data-team'+(c.tmp&&c.gon?' class="tmp"':'')+'>'+teamLabel(c)+'</button>'+(gameTeams(c).length>1?'<button data-game title="用这几个组玩中文磁铁游戏">🧲 游戏</button>':'')+'<span class="sp"></span><span class="tip">'+(left===c.students.length?'<b>现在先点名。</b>':'')+''+['点名字：第一下 ✓ 出勤，再点 ⭐','左上：缺勤 → 迟到 → 请假','右上：警告','左下 🚪：外出','右下 ▼：原因'].map(x=>'<i>'+x+'</i>').join('　')+'</span>';
-  const b=$('#roll [data-all]');if(b)b.onclick=allHere;const t=$('#roll [data-team]');t.onclick=()=>teamBtn(t);const tr=$('#roll [data-trip]');if(tr)tr.onclick=openTrips;const gb=$('#roll [data-game]');if(gb)gb.onclick=openGame;
+  // 分好组、点完名，老师要做的是带活动：四个考勤数字收成一个，把「游戏」亮出来；这节课玩过一次就不再闪
+  const play=gameTeams(c).length>1,done=c.gon&&!left,sum=[['出勤',0],['缺勤',1],['迟到',2],['请假',3]].map(x=>x[0]+' '+n(x[1])).join('，');
+  const outs=(trip?'<button class="rc out'+(ot?' on':'')+'" data-trip title="看外出记录">🚪 '+(ot?'外出 <b>'+ot+'</b>':'外出记录')+'</button>':'');
+  $('#roll').innerHTML=(done?'<span class="rc here" title="'+sum+'">✓ 到课 <b>'+(n(0)+n(2))+'</b> / '+c.students.length+'</span>':'<span class="rc here">✓ 出勤 <b>'+n(0)+'</b></span><span class="rc abs">🚫 缺勤 <b>'+n(1)+'</b></span><span class="rc late">⏰ 迟到 <b>'+n(2)+'</b></span><span class="rc leave">📝 请假 <b>'+n(3)+'</b></span>')+(done?'':outs+(left?'<span class="rc">未点名 <b>'+left+'</b></span><button data-all>其余全部出勤</button>':''))+(play?'<button data-game class="'+(done?'big':'')+(done&&played!==playKey(c)?' hot':'')+'" style="--t:-'+Date.now()%2600+'ms" title="用这几个组玩中文磁铁游戏">🧲 磁铁游戏</button>':'')+'<button data-team>'+teamLabel(c)+'</button>'+(c.gon?'<button data-back title="不按组排，分好的组还留着">返回全班</button>':'')+(done?outs:'')+'<span class="sp"></span><span class="tip">'+(left===c.students.length?'<b>现在先点名。</b>':'')+''+(done?['点名字：⭐','右上：警告','左下 🚪：外出']:['点名字：第一下 ✓ 出勤，再点 ⭐','左上：缺勤 → 迟到 → 请假','右上：警告','左下 🚪：外出','右下 ▼：原因']).map(x=>'<i>'+x+'</i>').join('　')+'</span>';
+  const b=$('#roll [data-all]');if(b)b.onclick=allHere;const t=$('#roll [data-team]');t.onclick=()=>teamBtn(t);const tr=$('#roll [data-trip]');if(tr)tr.onclick=openTrips;const gb=$('#roll [data-game]');if(gb)gb.onclick=openGame;const bk=$('#roll [data-back]');if(bk)bk.onclick=wholeClass;
 }
 
 /* ---- 悬浮窗：浏览器自带的「文档画中画」，会一直压在 PPT 放映上面 ---- */
@@ -899,7 +909,7 @@ function safety(){
   m.style.zIndex=30;m.querySelector('[data-x]').onclick=m.close;
 }
 function guide(){
-  const m=modal('<div class="hello"><h1>⭐ 欢迎使用「星课堂」全新升级版</h1><p>课堂奖励与成绩一体化工具：点名、奖励、测试、PBL、期末总成绩，一个网页全部搞定。'+(returning?'<br><b>就是您用过的星星榜，现在更强了。原来的班级和星星都在。</b>':'')+'</p></div><h2 class="gh">1 分钟看懂怎么用</h2><ol class="steps"><li><b>上课：点「▶ 开始上课」</b><br><span>顶上会一直显示「● 上课中」。忘了按也没关系，直接点名字，就自动开始。</span></li><li><b>点名：点一下名字 = ✓ 出勤</b><br><span>左上角：缺勤 → 迟到 → 请假（有假条才算，不扣分）。其他人点「其余全部出勤」。要上厕所，点左下角 🚪，回来再点一下名字。</span></li><li><b>给星：点过名以后，再点名字 = ⭐</b><br><span>卡片上是今天的星，每满 10 颗升一级。右上角 ⚠ 是警告，会弹出原因；奖励的原因点 ▼。都可以不选。想分组，点「👥 分组」；分好了，点「🧲 游戏」，各组就能比赛。</span></li><li><b>投影：点「⛶ 全屏」；放 PPT：点「⧉ 悬浮」</b><br><span>悬浮小窗一直浮在 PPT 上面，星课堂的网页不要关。「⏳ 计时」是沙漏，可大可小。离开电脑时点「锁屏」，学生就不能给自己加星。</span></li><li><b>下课：点「■ 下课」，记入成绩册</b><br><span>参与分默认 7 分，你只改突出的几个。星星是奖励，几颗星算优秀由你定。</span></li><li><b>测试和 PBL：做一次，记一次</b><br><span>一学期一次也行，两次也行，自动取平均，空着的不扣分。用键盘方向键移动，可以全屏填写。</span></li><li><b>期末：打开「总成绩」</b><br><span>全班总成绩可以打印或导出 Excel；点「学生报告」，每个学生一页，评语自动写好，可以改。</span></li><li><b>成绩只存在这台电脑的这个浏览器里</b><br><span>换电脑或清理浏览器就没了。看到「⋯」上有红点，就点「备份到文件」。</span></li></ol><button class="primary wide">进入星课堂</button>','guide');
+  const m=modal('<div class="hello"><h1>⭐ 欢迎使用「星课堂」全新升级版</h1><p>课堂奖励与成绩一体化工具：点名、奖励、测试、PBL、期末总成绩，一个网页全部搞定。'+(returning?'<br><b>就是您用过的星星榜，现在更强了。原来的班级和星星都在。</b>':'')+'</p></div><h2 class="gh">1 分钟看懂怎么用</h2><ol class="steps"><li><b>上课：点「▶ 开始上课」</b><br><span>顶上会一直显示「● 上课中」。忘了按也没关系，直接点名字，就自动开始。</span></li><li><b>点名：点一下名字 = ✓ 出勤</b><br><span>左上角：缺勤 → 迟到 → 请假（有假条才算，不扣分）。其他人点「其余全部出勤」。要上厕所，点左下角 🚪，回来再点一下名字。</span></li><li><b>给星：点过名以后，再点名字 = ⭐</b><br><span>卡片上是今天的星，每满 10 颗升一级。右上角 ⚠ 是警告，会弹出原因；奖励的原因点 ▼。都可以不选。想分组，点「👥 分组」；分好了，点「🧲 磁铁游戏」，各组就能比赛。</span></li><li><b>投影：点「⛶ 全屏」；放 PPT：点「⧉ 悬浮」</b><br><span>悬浮小窗一直浮在 PPT 上面，星课堂的网页不要关。「⏳ 计时」是沙漏，可大可小。离开电脑时点「锁屏」，学生就不能给自己加星。</span></li><li><b>下课：点「■ 下课」，记入成绩册</b><br><span>参与分默认 7 分，你只改突出的几个。星星是奖励，几颗星算优秀由你定。</span></li><li><b>测试和 PBL：做一次，记一次</b><br><span>一学期一次也行，两次也行，自动取平均，空着的不扣分。用键盘方向键移动，可以全屏填写。</span></li><li><b>期末：打开「总成绩」</b><br><span>全班总成绩可以打印或导出 Excel；点「学生报告」，每个学生一页，评语自动写好，可以改。</span></li><li><b>成绩只存在这台电脑的这个浏览器里</b><br><span>换电脑或清理浏览器就没了。看到「⋯」上有红点，就点「备份到文件」。</span></li></ol><button class="primary wide">进入星课堂</button>','guide');
   m.style.zIndex=30;m.querySelector('button').onclick=()=>{m.close();try{localStorage.setItem(KEY+'.guide2','1');}catch(e){}};
 }
 

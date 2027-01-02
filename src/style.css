@@ -109,7 +109,7 @@ body:has(.start) .toast{top:auto;bottom:22px}.sub .tip b{color:var(--star)}
 body.float .th{flex-basis:29px;gap:4px;padding:0 4px 0 8px}body.float .gn b{font-size:15px}body.float .gc{font-size:13px}body.float .th button{font-size:12px;padding:3px 7px}body.float .gg{gap:4px;padding:4px}body.float .team{border-radius:9px}
 .teams.tight .cb:not(.y),body.float .teams.tight .cb:not(.y){width:19px;height:19px;top:0}.teams.tight .cb.y,body.float .teams.tight .cb.y{height:14px;bottom:0;font-size:11px}
 .tshow{position:fixed;inset:0;width:100%;height:100%;z-index:44;pointer-events:none}
-.sub [data-team]{padding:4px 12px;font-weight:700}.sub [data-team].tmp{background:#fff3c4;border-color:#f0b429;color:#6b4b00}.teamset h1 small{font-size:14px;font-weight:600;color:#55554f;margin-left:8px}
+.sub [data-team],.sub [data-back]{padding:4px 12px;font-weight:700}.teamset h1 small{font-size:14px;font-weight:600;color:#55554f;margin-left:8px}
 .panel.teamset{max-width:1040px;display:flex;flex-direction:column;padding:18px 24px 16px}.teamset>*{flex:0 0 auto}
 .tk{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700}.tk [data-k]{display:flex;gap:6px}.tk [data-k] button{font-size:19px;font-weight:800;padding:6px 17px}.tk [data-k] button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
 .panel .tt{font-size:15px;margin:9px 0 7px}.tt b{background:var(--t);color:var(--i);border-radius:7px;padding:2px 9px}
@@ -327,3 +327,7 @@ button.rc{border:0;padding:4px 11px;font-weight:600}.rc.out{background:#fde3cf;c
 .sfx{align-items:center}.sfx span{font-size:13px;font-weight:600;flex:0 0 auto}.tmf.sfx button{padding:7px 4px;font-weight:700}.tm .sfx button.on{background:#ffd047;border-color:#ffd047;color:#1c1750}.float .tmf.sfx button{padding:4px 2px}
 .gamebox{position:fixed;inset:0;z-index:39;background:#f2f3f1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;font-size:20px;line-height:1.7;text-align:center;padding:20px}.gamebox button{font-size:18px;padding:10px 26px}
 .gamebox iframe{position:absolute;inset:0;width:100%;height:100%;border:0;visibility:hidden}.gamebox.ok iframe{visibility:visible}.gamebox.ok>p,.gamebox.ok>button{display:none}
+/* 分好组以后的「磁铁游戏」：紫色大按钮，四周慢慢亮一下、暗一下；--t 让重画时不跳 */
+.sub [data-game]{padding:4px 12px;font-weight:700}.sub [data-game].big{background:#6a35d0;border-color:#6a35d0;color:#fff;font-size:17px;font-weight:800;padding:6px 20px;border-radius:12px}
+.sub [data-game].hot{animation:hot 2.6s ease-in-out infinite;animation-delay:var(--t)}@keyframes hot{0%,100%{box-shadow:0 0 0 0 rgba(122,70,235,0)}50%{box-shadow:0 0 0 5px rgba(122,70,235,.28),0 0 18px 5px rgba(122,70,235,.6)}}
+@media (prefers-reduced-motion:reduce){.sub [data-game].hot{animation:none;box-shadow:0 0 0 4px rgba(122,70,235,.3)}}
